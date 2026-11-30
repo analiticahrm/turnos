@@ -174,7 +174,8 @@ class ParametrizacionCups {
         }
     }
 
-    function listar() {
+    /** Parametrizaciones activas; con $incluirInactivas también las desactivadas (para poder reactivarlas). */
+    function listar($incluirInactivas = false) {
         $listado = $this->_conexion->prepare("
             SELECT 
                 p.*,
@@ -186,8 +187,8 @@ class ParametrizacionCups {
                  WHERE d.IdParametrizacion = p.IdParametrizacion AND d.EsAltoCosto = 1) as PorcentajesAltoCosto
             FROM parametrizacion_cups p
             INNER JOIN especialidad e ON p.IdEspecialidad = e.IdEspecialidad
-            WHERE p.EstadoParametrizacion = 1
-            ORDER BY e.NombreEspecialidad
+            " . ($incluirInactivas ? "" : "WHERE p.EstadoParametrizacion = 1") . "
+            ORDER BY p.EstadoParametrizacion DESC, e.NombreEspecialidad
         ");
         $listado->execute();
         return $listado->fetchAll(PDO::FETCH_ASSOC);
@@ -253,6 +254,42 @@ function obtenerCompleto() {
     
     return $resultado;
 }
+    /**
+     * Para el tablero de Vista/FormularioCups.php (solo lee): procedimientos facturados por especialidad en los últimos
+     * $meses meses —cirujanos por su especialidad y anestesiólogos (especialidad 2, como en Vista/Liquidar.php) por el
+     * lado de DocumentoMedicoAnes— y cuántos CUPS se pagan por evento.
+     */
+    function resumenTablero($meses = 3) {
+        $meses = max(1, min(24, (int)$meses));
+        $actividad = $this->_conexion->query("
+            SELECT x.IdEspecialidad,
+                   COUNT(*) AS Procedimientos,
+                   COUNT(DISTINCT x.Cirugia) AS Cirugias,
+                   COUNT(DISTINCT x.Documento) AS Especialistas,
+                   MAX(x.FechaFactura) AS UltimaFactura
+            FROM (
+                SELECT m.IdEspecialidadMedico AS IdEspecialidad, c.DocumentoMedico AS Documento,
+                       CONCAT(c.Ingreso, '-', DATE(c.FechaCirugia)) AS Cirugia, c.FechaFactura
+                FROM cirugias c
+                INNER JOIN medico m ON m.DocumentoMedico = c.DocumentoMedico
+                WHERE c.FechaFactura >= DATE_SUB(CURDATE(), INTERVAL $meses MONTH)
+                UNION ALL
+                SELECT m.IdEspecialidadMedico, c.DocumentoMedicoAnes,
+                       CONCAT(c.Ingreso, '-', DATE(c.FechaCirugia)), c.FechaFactura
+                FROM cirugias c
+                INNER JOIN medico m ON m.DocumentoMedico = c.DocumentoMedicoAnes
+                WHERE c.FechaFactura >= DATE_SUB(CURDATE(), INTERVAL $meses MONTH)
+                  AND m.IdEspecialidadMedico = 2
+            ) x
+            GROUP BY x.IdEspecialidad
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $evento = $this->_conexion->query("SELECT COUNT(*) AS Cups, COUNT(DISTINCT DocumentoMedico) AS Medicos FROM cupsevento")
+            ->fetch(PDO::FETCH_ASSOC);
+
+        return array('meses' => $meses, 'actividad' => $actividad, 'evento' => $evento);
+    }
+
     function listarPorEspecialidad($IdEspecialidad) {
         $listado = $this->_conexion->prepare("
             SELECT * FROM parametrizacion_cups 

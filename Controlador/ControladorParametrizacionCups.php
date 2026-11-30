@@ -151,7 +151,8 @@ try {
             break;
             
         case "Listar":
-            $resultado = $objetoParametrizacion->listar();
+            // incluirInactivas=1: también las desactivadas (FormularioCups las muestra para poder reactivarlas)
+            $resultado = $objetoParametrizacion->listar(($_GET['incluirInactivas'] ?? '') === '1');
             echo json_encode($resultado);
             break;
         case "ObtenerCompleto":
@@ -164,6 +165,11 @@ try {
                 echo json_encode(array("success" => false, "error" => "ID requerido"));
             }
             break;
+        case "ResumenTablero":
+            // Actividad por especialidad (últimos 3 meses facturados) y CUPS por evento, para el tablero. Solo lee.
+            echo json_encode($objetoParametrizacion->resumenTablero(3));
+            break;
+
         case "ListarPorEspecialidad":
             $IdEspecialidad = $_POST["IdEspecialidad"] ?? $_GET["IdEspecialidad"] ?? '';
             if ($IdEspecialidad != '') {
