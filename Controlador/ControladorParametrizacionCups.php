@@ -24,6 +24,21 @@ try {
         $PorcentajeBase = $_POST["PorcentajeBase"] ?? 0;
         $EstadoParametrizacion = $_POST["EstadoParametrizacion"] ?? 1;
 
+        // Máximo de CUPS a pagar por cirugía (base + alto valor). Vacío = igual a la cantidad de CUPS base (el tope de antes).
+        $CantidadMaximaCups = trim((string)($_POST["CantidadMaximaCups"] ?? ''));
+        if ($CantidadMaximaCups === '') {
+            $CantidadMaximaCups = (int)$CantidadCupsBase;
+        }
+        if (!ctype_digit((string)$CantidadMaximaCups) || !ctype_digit((string)$CantidadCupsBase)) {
+            echo json_encode(array("success" => false, "error" => "La cantidad de CUPS base y el máximo por cirugía deben ser números enteros"));
+            exit;
+        }
+        $CantidadMaximaCups = (int)$CantidadMaximaCups;
+        if ($CantidadMaximaCups < 1 || $CantidadMaximaCups < (int)$CantidadCupsBase) {
+            echo json_encode(array("success" => false, "error" => "El máximo de CUPS por cirugía debe ser al menos 1 y no puede ser menor que la cantidad de CUPS base"));
+            exit;
+        }
+
         // Procesar porcentajes de alto valor
         $porcentajesAltoValor = array();
         if (isset($_POST["porcentajesAltoValor"])) {
@@ -85,16 +100,18 @@ try {
         $CantidadCupsBase = '';
         $PorcentajeBase = '';
         $EstadoParametrizacion = '';
+        $CantidadMaximaCups = null;
         $detalles = array();
     }
-    
+
     $objetoParametrizacion = new ParametrizacionCups(
-        $conexion, 
-        $IdParametrizacion, 
-        $IdEspecialidad, 
-        $CantidadCupsBase, 
-        $PorcentajeBase, 
-        $EstadoParametrizacion
+        $conexion,
+        $IdParametrizacion,
+        $IdEspecialidad,
+        $CantidadCupsBase,
+        $PorcentajeBase,
+        $EstadoParametrizacion,
+        $CantidadMaximaCups
     );
     
     switch ($option) {

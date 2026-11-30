@@ -6,15 +6,27 @@ class ParametrizacionCups {
     private $_CantidadCupsBase;
     private $_PorcentajeBase;
     private $_EstadoParametrizacion;
+    // Máximo de CUPS a pagar por cirugía sumando base y alto valor (ver migraciones/2026-11-27_parametrizacion_cups_maximo.sql)
+    private $_CantidadMaximaCups;
     private $_detalles = array();
 
-    function __construct($conexion, $IdParametrizacion = '', $IdEspecialidad = '', $CantidadCupsBase = '', $PorcentajeBase = '', $EstadoParametrizacion = '') {
+    function __construct($conexion, $IdParametrizacion = '', $IdEspecialidad = '', $CantidadCupsBase = '', $PorcentajeBase = '', $EstadoParametrizacion = '', $CantidadMaximaCups = null) {
         $this->_conexion = $conexion;
         $this->_IdParametrizacion = $IdParametrizacion;
         $this->_IdEspecialidad = $IdEspecialidad;
         $this->_CantidadCupsBase = $CantidadCupsBase;
         $this->_PorcentajeBase = $PorcentajeBase;
         $this->_EstadoParametrizacion = $EstadoParametrizacion;
+        $this->_CantidadMaximaCups = $CantidadMaximaCups;
+    }
+
+    /** True si ya se corrió la migración que agrega parametrizacion_cups.CantidadMaximaCups. */
+    static function tieneColumnaMaximo($conexion) {
+        static $tiene = null;
+        if ($tiene === null) {
+            $tiene = (bool)$conexion->query("SHOW COLUMNS FROM parametrizacion_cups LIKE 'CantidadMaximaCups'")->fetch();
+        }
+        return $tiene;
     }
 
     function _get($k) {
@@ -34,14 +46,18 @@ class ParametrizacionCups {
             $this->_conexion->beginTransaction();
             
             // Insertar cabecera (ya no tiene PorcentajeAltoCosto)
-            $insercion = $this->_conexion->prepare("INSERT INTO parametrizacion_cups 
-                (IdEspecialidad, CantidadCupsBase, PorcentajeBase, EstadoParametrizacion) 
-                VALUES (:IdEspecialidad, :CantidadCupsBase, :PorcentajeBase, :EstadoParametrizacion)");
-            
+            $conMaximo = self::tieneColumnaMaximo($this->_conexion);
+            $insercion = $this->_conexion->prepare("INSERT INTO parametrizacion_cups
+                (IdEspecialidad, CantidadCupsBase, PorcentajeBase, EstadoParametrizacion" . ($conMaximo ? ", CantidadMaximaCups" : "") . ")
+                VALUES (:IdEspecialidad, :CantidadCupsBase, :PorcentajeBase, :EstadoParametrizacion" . ($conMaximo ? ", :CantidadMaximaCups" : "") . ")");
+
             $insercion->bindValue(':IdEspecialidad', $this->_IdEspecialidad);
             $insercion->bindValue(':CantidadCupsBase', $this->_CantidadCupsBase);
             $insercion->bindValue(':PorcentajeBase', $this->_PorcentajeBase);
             $insercion->bindValue(':EstadoParametrizacion', $this->_EstadoParametrizacion);
+            if ($conMaximo) {
+                $insercion->bindValue(':CantidadMaximaCups', $this->_CantidadMaximaCups);
+            }
             $insercion->execute();
             
             $this->_IdParametrizacion = $this->_conexion->lastInsertId();
@@ -106,17 +122,22 @@ class ParametrizacionCups {
             $this->_conexion->beginTransaction();
             
             // Actualizar cabecera
-            $modificacion = $this->_conexion->prepare("UPDATE parametrizacion_cups SET 
+            $conMaximo = self::tieneColumnaMaximo($this->_conexion);
+            $modificacion = $this->_conexion->prepare("UPDATE parametrizacion_cups SET
                 IdEspecialidad = :IdEspecialidad,
                 CantidadCupsBase = :CantidadCupsBase,
                 PorcentajeBase = :PorcentajeBase,
-                EstadoParametrizacion = :EstadoParametrizacion
+                EstadoParametrizacion = :EstadoParametrizacion" . ($conMaximo ? ",
+                CantidadMaximaCups = :CantidadMaximaCups" : "") . "
                 WHERE IdParametrizacion = :IdParametrizacion");
-            
+
             $modificacion->bindValue(':IdEspecialidad', $this->_IdEspecialidad);
             $modificacion->bindValue(':CantidadCupsBase', $this->_CantidadCupsBase);
             $modificacion->bindValue(':PorcentajeBase', $this->_PorcentajeBase);
             $modificacion->bindValue(':EstadoParametrizacion', $this->_EstadoParametrizacion);
+            if ($conMaximo) {
+                $modificacion->bindValue(':CantidadMaximaCups', $this->_CantidadMaximaCups);
+            }
             $modificacion->bindValue(':IdParametrizacion', $this->_IdParametrizacion);
             $modificacion->execute();
             

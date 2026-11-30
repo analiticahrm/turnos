@@ -132,6 +132,7 @@
                                             <th>Especialidad</th>
                                             <th>CUPS Base</th>
                                             <th>CUPS Alto Valor</th>
+                                            <th>Máx. por cirugía</th>
                                             <th>% Base</th>
                                             <th>% Alto Valor</th>
                                             <th>Estado</th>
@@ -171,6 +172,7 @@
                                     <th>Especialidad</th>
                                     <th>CUPS Base</th>
                                     <th>CUPS Alto Valor</th>
+                                    <th>Máx. por cirugía</th>
                                     <th>% Base</th>
                                     <th>% Alto Valor</th>
                                     <th>Estado</th>
@@ -258,14 +260,14 @@
                             </div>
                             
                             <div class="row">
-                                <div class="col-md-6">
+                                <div class="col-md-4">
                                     <div class="mb-3">
                                         <label for="cantidad-cups-base" class="form-label">Cantidad CUPS Base <span class="text-danger">*</span></label>
-                                        <input type="number" class="form-control" id="cantidad-cups-base" min="0" value="0">
-                                        <div class="form-text">Número de CUPS base a pagar (puede ser 0 si no hay CUPS base)</div>
+                                        <input type="number" class="form-control" id="cantidad-cups-base" min="0" step="1" value="0">
+                                        <div class="form-text">Máximo de CUPS normales (base) a pagar por cirugía (puede ser 0 si no hay CUPS base)</div>
                                     </div>
                                 </div>
-                                <div class="col-md-6">
+                                <div class="col-md-4">
                                     <div class="mb-3">
                                         <label for="porcentaje-base" class="form-label">Porcentaje Base (%) <span class="text-danger">*</span></label>
                                         <div class="input-group">
@@ -275,6 +277,17 @@
                                         <div class="form-text">Porcentaje a aplicar a CUPS base</div>
                                     </div>
                                 </div>
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label for="maximo-cups" class="form-label">Máximo de CUPS por cirugía <span class="text-danger">*</span></label>
+                                        <input type="number" class="form-control" id="maximo-cups" min="1" step="1" value="1">
+                                        <div class="form-text">Total a pagar por cirugía sumando base y alto valor. No puede ser menor que la cantidad de CUPS base.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="alert alert-light border mb-0" id="explicacion-maximo-cups">
+                                <!-- Texto armado por explicarMaximoCups() -->
                             </div>
                             
                             <div class="d-flex justify-content-between mt-4">
@@ -447,6 +460,10 @@
                                                 <tr>
                                                     <td><strong>CUPS Base:</strong></td>
                                                     <td><span id="resumen-cups-base">0</span> items (<span id="resumen-porcentaje-base">0%</span>)</td>
+                                                </tr>
+                                                <tr>
+                                                    <td><strong>Máximo por cirugía:</strong></td>
+                                                    <td><span id="resumen-maximo-cups">0</span> CUPS (base + alto valor)</td>
                                                 </tr>
                                                 <tr>
                                                     <td><strong>CUPS Alto Valor:</strong></td>
@@ -645,6 +662,7 @@
             cargarDashboard();
             configurarEventos();
             configurarNavegacion();
+            explicarMaximoCups();
         });
         
         function cargarDashboard() {            
@@ -813,7 +831,17 @@
             $('#btn-next-step-2').click(function() {
                 avanzarPaso(2);
             });
-            
+            // El máximo por cirugía nunca queda por debajo de la cantidad de CUPS base
+            $('#cantidad-cups-base').on('input change', function() {
+                const base = parseInt($(this).val()) || 0;
+                const maximo = parseInt($('#maximo-cups').val()) || 0;
+                if (maximo < Math.max(base, 1)) {
+                    $('#maximo-cups').val(Math.max(base, 1));
+                }
+                explicarMaximoCups();
+            });
+            $('#maximo-cups').on('input change', explicarMaximoCups);
+
             // Eventos para paso 3 - CUPS Alto Valor
             $('#btn-prev-step-3').click(function() {
                 retrocederPaso(3);
@@ -939,7 +967,7 @@
             if (ultimas.length === 0) {
                 tbody.append(`
                     <tr>
-                        <td colspan="7" class="text-center text-muted py-4">
+                        <td colspan="8" class="text-center text-muted py-4">
                             <i class="fas fa-info-circle me-2"></i>
                             No hay parametrizaciones registradas
                         </td>
@@ -954,6 +982,7 @@
                         <td>${param.NombreEspecialidad || 'Sin nombre'}</td>
                         <td>${param.CantidadCupsBaseActual || 0}</td>
                         <td>${param.CantidadCupsAltoCosto || 0}</td>
+                        <td>${maximoCupsDe(param)}</td>
                         <td>${param.PorcentajeBase || 0}%</td>
                         <td>${param.PorcentajesAltoCosto || 0}%</td>
                         <td>
@@ -977,7 +1006,7 @@ function cargarParametrizacionesCompleto() {
     if (parametrizaciones.length === 0) {
         tbody.html(`
             <tr>
-                <td colspan="9" class="text-center text-muted py-4">
+                <td colspan="10" class="text-center text-muted py-4">
                     <i class="fas fa-info-circle me-2"></i>
                     No hay parametrizaciones registradas
                 </td>
@@ -1011,6 +1040,7 @@ function cargarParametrizacionesCompleto() {
                 <td>${param.NombreEspecialidad || 'Sin nombre'}</td>
                 <td>${param.CantidadCupsBaseActual || 0}</td>
                 <td>${param.CantidadCupsAltoCosto || 0}</td>
+                <td>${maximoCupsDe(param)}</td>
                 <td>${param.PorcentajeBase || 0}%</td>
                 <td>${param.PorcentajesAltoCosto || 0}%</td>
                 <td>
@@ -1055,11 +1085,11 @@ function cargarParametrizacionesCompleto() {
                     columnDefs: [
                         { targets: [0], orderable: true }, // ID
                         { targets: [1], orderable: true }, // Especialidad
-                        { targets: [2, 3], orderable: false }, // CUPS Base/Alto Valor
-                        { targets: [4, 5], orderable: false }, // Porcentajes
-                        { targets: [6], orderable: false }, // Estado
-                        { targets: [7], orderable: true }, // Fecha
-                        { targets: [8], orderable: false } // Acciones
+                        { targets: [2, 3, 4], orderable: false }, // CUPS Base/Alto Valor/Máximo por cirugía
+                        { targets: [5, 6], orderable: false }, // Porcentajes
+                        { targets: [7], orderable: false }, // Estado
+                        { targets: [8], orderable: true }, // Fecha
+                        { targets: [9], orderable: false } // Acciones
                     ]
                 });
             }
@@ -1151,6 +1181,8 @@ function cargarParametrizacionesCompleto() {
             $('#estado-switch').prop('checked', true);
             $('#cantidad-cups-base').val(0);
             $('#porcentaje-base').val('1.00');
+            $('#maximo-cups').val(1);
+            explicarMaximoCups();
             $('#nuevo-porcentaje').val('');
             
             // Resetear porcentajes de alto valor
@@ -1261,8 +1293,71 @@ function cargarParametrizacionesCompleto() {
                 Swal.fire('Error', 'Si hay CUPS base, el porcentaje debe ser mayor a 0', 'error');
                 return false;
             }
-            
+
+            const maximoTexto = String($('#maximo-cups').val()).trim();
+            const maximo = parseInt(maximoTexto, 10);
+            if (!/^\d+$/.test(maximoTexto) || maximo < 1) {
+                Swal.fire('Error', 'El máximo de CUPS por cirugía debe ser un número entero mayor o igual a 1', 'error');
+                return false;
+            }
+            if (maximo < (parseInt(cantidad, 10) || 0)) {
+                Swal.fire('Error', 'El máximo de CUPS por cirugía no puede ser menor que la cantidad de CUPS base', 'error');
+                return false;
+            }
+
             return true;
+        }
+
+        /** Máximo de CUPS por cirugía de una parametrización (antes de la migración no existe: es la cantidad base). */
+        function maximoCupsDe(param) {
+            const maximo = parseInt(param.CantidadMaximaCups, 10);
+            return maximo > 0 ? maximo : (parseInt(param.CantidadCupsBase, 10) || 0);
+        }
+
+        /** Explica con ejemplos cómo se pagará según la cantidad de CUPS base y el máximo por cirugía. */
+        function explicarMaximoCups() {
+            const base = Math.max(parseInt($('#cantidad-cups-base').val(), 10) || 0, 0);
+            const maximo = Math.max(parseInt($('#maximo-cups').val(), 10) || 0, 0);
+            const caja = $('#explicacion-maximo-cups');
+            if (maximo < 1) {
+                caja.html('<i class="fas fa-info-circle me-2"></i>Indique el máximo de CUPS a pagar por cirugía.');
+                return;
+            }
+            const baseEfectiva = Math.min(base, maximo);
+            // Misma regla que Modelo/Cirugia2.php: alto valor primero hasta el máximo, luego base hasta su cantidad
+            const describir = (alto, normales) => {
+                const a = Math.min(alto, maximo);
+                const b = Math.max(Math.min(normales, baseEfectiva, maximo - a), 0);
+                const partes = [];
+                if (a > 0) partes.push(a + ' de alto valor');
+                if (b > 0) partes.push(b + (b === 1 ? ' normal' : ' normales'));
+                if (!partes.length) return 'no se paga ninguno';
+                const total = a + b;
+                return (total === 1 ? 'se paga ' : 'se pagan ') + partes.join(' y ');
+            };
+            const hizo = (alto, normales) => {
+                const partes = [];
+                if (alto > 0) partes.push(alto + ' de alto valor');
+                if (normales > 0) partes.push(normales + (normales === 1 ? ' normal' : ' normales'));
+                return 'Hizo ' + partes.join(' y ');
+            };
+            const casos = [];
+            if (base > 0) casos.push([0, base + 1]);                                   // más normales que la cantidad base
+            if (maximo > baseEfectiva && baseEfectiva > 0) casos.push([maximo - baseEfectiva, baseEfectiva]); // base completa + alto valor
+            if (maximo > 1 && baseEfectiva > 0) casos.push([maximo - 1, baseEfectiva]);  // casi todo alto valor
+            casos.push([maximo, 1]);                                                    // solo alto valor llena el máximo
+            casos.push([0, 1]);                                                         // un solo CUPS
+            const vistos = new Set();
+            const ejemplos = casos
+                .filter(([a, n]) => { const k = a + '-' + n; if (vistos.has(k)) return false; vistos.add(k); return true; })
+                .map(([a, n]) => `${hizo(a, n)} → ${describir(a, n)}.`);
+            const plural = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+            caja.html(`
+                <div class="mb-1"><i class="fas fa-calculator me-2"></i><strong>Por cirugía se pagan hasta ${plural(maximo, 'CUPS', 'CUPS')}:</strong>
+                primero los de alto valor y después hasta ${plural(baseEfectiva, 'CUPS normal', 'CUPS normales')}, sin pasar de ${maximo}.</div>
+                <ul class="mb-0 small">${ejemplos.map(e => `<li>${e}</li>`).join('')}</ul>
+                <div class="small text-muted mt-1">Aplica desde la liquidación de diciembre 2026.</div>
+            `);
         }
         
         function validarPaso3() {
@@ -1627,6 +1722,7 @@ function cargarParametrizacionesCompleto() {
             $('#resumen-especialidad').text(especialidad ? especialidad.NombreEspecialidad : '-');
             $('#resumen-cups-base').text(cantidadCupsBase);
             $('#resumen-porcentaje-base').text(porcentajeBase + '%');
+            $('#resumen-maximo-cups').text(parseInt($('#maximo-cups').val(), 10) || 0);
             $('#resumen-cups-alto-valor').text(totalCupsAltoValor);
             $('#resumen-cantidad-porcentajes').text(porcentajesAltoValor.length);
             $('#resumen-estado').text(estado);
@@ -1768,6 +1864,7 @@ function guardarParametrizacion() {
     formData.append('IdEspecialidad', especialidadId);
     formData.append('CantidadCupsBase', cantidadCupsBase);
     formData.append('PorcentajeBase', porcentajeBase);
+    formData.append('CantidadMaximaCups', $('#maximo-cups').val());
     formData.append('EstadoParametrizacion', estado);
     
     // Convertir porcentajesAltoValor a string JSON
@@ -1948,6 +2045,7 @@ function mostrarModalDetalles(param, detalles) {
                     <tr><td><strong>Especialidad:</strong></td><td>${param.NombreEspecialidad || 'Sin nombre'}</td></tr>
                     <tr><td><strong>CUPS Base:</strong></td><td>${param.CantidadCupsBaseActual || 0}</td></tr>
                     <tr><td><strong>CUPS Alto Valor:</strong></td><td>${param.CantidadCupsAltoCosto || 0}</td></tr>
+                    <tr><td><strong>Máximo por cirugía:</strong></td><td>${maximoCupsDe(param)} CUPS (base + alto valor)</td></tr>
                     <tr><td><strong>% Base:</strong></td><td>${param.PorcentajeBase || 0}%</td></tr>
                     <tr><td><strong>% Alto Valor:</strong></td><td>${param.PorcentajesAltoCosto || 'No definido'}</td></tr>
                     <tr><td><strong>Estado:</strong></td><td>${param.EstadoParametrizacion == 1 ? 'Activo' : 'Inactivo'}</td></tr>
@@ -2009,6 +2107,8 @@ function mostrarModalDetalles(param, detalles) {
         // CUPS Base
         $('#cantidad-cups-base').val(data.CantidadCupsBase);
         $('#porcentaje-base').val(data.PorcentajeBase);
+        $('#maximo-cups').val(Math.max(maximoCupsDe(data), 1));
+        explicarMaximoCups();
         
         // Limpiar y cargar porcentajes de alto valor
         porcentajesAltoValor = [];
@@ -2075,6 +2175,7 @@ function mostrarModalDetalles(param, detalles) {
         formData.append('IdEspecialidad', especialidadId);
         formData.append('CantidadCupsBase', cantidadCupsBase);
         formData.append('PorcentajeBase', porcentajeBase);
+        formData.append('CantidadMaximaCups', $('#maximo-cups').val());
         formData.append('EstadoParametrizacion', estado);
         
         // Convertir porcentajesAltoValor a string JSON

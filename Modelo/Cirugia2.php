@@ -5,10 +5,15 @@ class Cirugia{
      * en esta fecha o después, los honorarios se calculan con cteReglasDesdeDiciembre2026():
      *  1. Una fila repetida del mismo procedimiento, al mismo médico y en la misma cirugía (mismo OIDCirugia, o misma
      *     hora si OIDCirugia = 0) se paga una sola vez: la copia no ocupa cupo.
-     *  2. El tope CantidadCupsBase es por cirugía completa: lo facturado en cortes anteriores ya ocupó cupo, así que
-     *     facturar parte de la cirugía en otro mes no da cupos extra.
-     *  3. Los empates (mismo GrupoQX y ValorFacturacion) se resuelven siempre igual: mayor honorario y luego IdCirugia,
-     *     para que el total liquidado y el detalle escojan las mismas filas.
+     *  2. Cupos por cirugía (parametrización de la especialidad, Vista/FormularioCups.php):
+     *       - CantidadMaximaCups = total a pagar sumando base y alto valor (sin la columna o NULL: CantidadCupsBase).
+     *       - Los CUPS de alto valor (parametrizacion_cups_detalle con EsAltoCosto = 1) se pagan primero, hasta el máximo.
+     *       - Los base completan hasta CantidadCupsBase sin pasar el máximo.
+     *     Ej. base 2 y máximo 4: 2 base + 2 alto -> 4; 3 alto + 1 base -> 4; 4 alto -> 4 y ningún base; 3 base -> 2.
+     *     El cupo es por cirugía completa: lo facturado en cortes anteriores ya lo ocupó, así que facturar parte de la
+     *     cirugía en otro mes no da cupos extra.
+     *  3. Dentro de cada tipo, el orden es GrupoQX y ValorFacturacion de mayor a menor; los empates se resuelven siempre
+     *     igual (mayor honorario y luego IdCirugia) para que el total liquidado y el detalle escojan las mismas filas.
      * Los periodos anteriores siguen con la consulta original sin cambios, para que se recalculen igual que antes.
      */
     const INICIO_REGLAS_CUPS = '2026-11-23';
@@ -575,14 +580,36 @@ private function diaInicioCorte()
     return ($dia >= 1 && $dia <= 31) ? $dia : 23;
 }
 
+/** True si ya se corrió migraciones/2026-11-27_parametrizacion_cups_maximo.sql (columna CantidadMaximaCups). */
+private function tieneMaximoCups()
+{
+    static $tiene = null;
+    if ($tiene === null) {
+        $tiene = (bool)$this->_conexion->query("SHOW COLUMNS FROM parametrizacion_cups LIKE 'CantidadMaximaCups'")->fetch();
+    }
+    return $tiene;
+}
+
 /**
  * CTE común: cirugías del médico (como cirujano o anestesiólogo) con lo facturado hasta :fechaFin de los ingresos
- * que tienen algo facturado en el periodo, posición de cada procedimiento y porcentaje que le toca.
+ * que tienen algo facturado en el periodo, si cada procedimiento cabe en el cupo y porcentaje que le toca.
  * Deja la vista cirugias_con_porcentajes solo con las filas facturadas entre :fechaInicio y :fechaFin.
  * Parámetros: :doc, :fechaInicio, :fechaFin, :diaInicio.
  */
 private function cteReglasDesdeDiciembre2026()
 {
+    // Máximo de CUPS por cirugía (base + alto valor); sin la migración es la cantidad base, como antes
+    $maxMed  = $this->tieneMaximoCups() ? "COALESCE(NULLIF(pc_med.CantidadMaximaCups, 0), pc_med.CantidadCupsBase)" : "pc_med.CantidadCupsBase";
+    $maxAnes = $this->tieneMaximoCups() ? "COALESCE(NULLIF(pc_anes.CantidadMaximaCups, 0), pc_anes.CantidadCupsBase)" : "pc_anes.CantidadCupsBase";
+
+    // Orden dentro de la cirugía: lo facturado en cortes anteriores primero (ya ocupó cupo), luego alto valor antes
+    // que base y, dentro de cada tipo, GrupoQX y valor facturado de mayor a menor, con desempate fijo.
+    $ordenMed  = "PARTITION BY Ingreso, fecha_cirugia, IdEspecialidadMedico, copia_medico > 1
+                  ORDER BY periodo, alto_med DESC, GrupoQX DESC, ValorFacturacion DESC, HonorarioCirujano DESC, IdCirugia";
+    $ordenAnes = "PARTITION BY Ingreso, fecha_cirugia, IdEspecialidadAnes, copia_anes > 1
+                  ORDER BY periodo, alto_anes DESC, GrupoQX DESC, ValorFacturacion DESC, HonorarioAnestesiologo DESC, IdCirugia";
+    $antes = "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING";
+
     return "
     WITH filas AS (
         SELECT
@@ -631,12 +658,14 @@ private function cteReglasDesdeDiciembre2026()
           )
     ),
 
-    cirugias_rankeadas AS (
+    /* Especialidad y parametrización de cada rol; alto valor = CUPS del detalle con EsAltoCosto = 1 */
+    cirugias_tipadas AS (
         SELECT
             f.IdCirugia, f.FechaCirugia, f.FechaFactura, f.OIDCirugia, f.Documento, f.Nombre, f.EPS, f.Liquidar,
             f.OIDEPS, f.Procedimiento, f.OIDProcedimiento, f.GrupoQX, f.ClaseQxProg, f.Estado, f.Ingreso,
             f.ValorFacturacion, f.HonorarioCirujano, f.HonorarioAnestesiologo,
             f.Medico, f.DocumentoMedico, f.Anestesiologo, f.DocumentoMedicoAnes,
+            f.periodo, f.copia_medico, f.copia_anes,
 
             e_med.IdEspecialidad      AS IdEspecialidadMedico,
             e_med.NombreEspecialidad  AS EspecialidadMedico,
@@ -645,16 +674,21 @@ private function cteReglasDesdeDiciembre2026()
 
             DATE(f.FechaCirugia) AS fecha_cirugia,
 
-            /* Lo facturado en cortes anteriores va primero: ya ocupó cupo */
-            CASE WHEN f.copia_medico > 1 THEN 999 ELSE ROW_NUMBER() OVER (
-                PARTITION BY f.Ingreso, DATE(f.FechaCirugia), e_med.IdEspecialidad, f.copia_medico > 1
-                ORDER BY f.periodo, f.GrupoQX DESC, f.ValorFacturacion DESC, f.HonorarioCirujano DESC, f.IdCirugia
-            ) END AS rn_medico,
+            pc_med.IdParametrizacion AS par_med,
+            pc_med.CantidadCupsBase  AS base_med,
+            {$maxMed}                AS max_med,
+            pc_med.PorcentajeBase    AS pct_base_med,
+            pcd_med.OIDCups          AS det_med,
+            pcd_med.PorcentajeAplicado AS pct_det_med,
+            CASE WHEN pcd_med.OIDCups IS NOT NULL AND pcd_med.EsAltoCosto = 1 THEN 1 ELSE 0 END AS alto_med,
 
-            CASE WHEN f.copia_anes > 1 THEN 999 ELSE ROW_NUMBER() OVER (
-                PARTITION BY f.Ingreso, DATE(f.FechaCirugia), e_anes.IdEspecialidad, f.copia_anes > 1
-                ORDER BY f.periodo, f.GrupoQX DESC, f.ValorFacturacion DESC, f.HonorarioAnestesiologo DESC, f.IdCirugia
-            ) END AS rn_anes
+            pc_anes.IdParametrizacion AS par_anes,
+            pc_anes.CantidadCupsBase  AS base_anes,
+            {$maxAnes}                AS max_anes,
+            pc_anes.PorcentajeBase    AS pct_base_anes,
+            pcd_anes.OIDCups          AS det_anes,
+            pcd_anes.PorcentajeAplicado AS pct_det_anes,
+            CASE WHEN pcd_anes.OIDCups IS NOT NULL AND pcd_anes.EsAltoCosto = 1 THEN 1 ELSE 0 END AS alto_anes
 
         FROM filas f
         LEFT JOIN medico m_med
@@ -665,58 +699,68 @@ private function cteReglasDesdeDiciembre2026()
             ON f.DocumentoMedicoAnes = m_anes.DocumentoMedico
         LEFT JOIN especialidad e_anes
             ON m_anes.IdEspecialidadMedico = e_anes.IdEspecialidad
+
+        LEFT JOIN parametrizacion_cups pc_med
+            ON pc_med.IdEspecialidad = e_med.IdEspecialidad
+           AND pc_med.EstadoParametrizacion = 1
+        LEFT JOIN parametrizacion_cups_detalle pcd_med
+            ON pcd_med.IdParametrizacion = pc_med.IdParametrizacion
+           AND pcd_med.OIDCups = f.OIDProcedimiento
+
+        LEFT JOIN parametrizacion_cups pc_anes
+            ON pc_anes.IdEspecialidad = e_anes.IdEspecialidad
+           AND pc_anes.EstadoParametrizacion = 1
+        LEFT JOIN parametrizacion_cups_detalle pcd_anes
+            ON pcd_anes.IdParametrizacion = pc_anes.IdParametrizacion
+           AND pcd_anes.OIDCups = f.OIDProcedimiento
+    ),
+
+    /* Cuántos de alto valor y cuántos base van antes de cada procedimiento en la misma cirugía */
+    cirugias_rankeadas AS (
+        SELECT
+            t.*,
+            CASE WHEN t.copia_medico > 1 THEN 999 ELSE ROW_NUMBER() OVER ({$ordenMed}) END AS rn_medico,
+            CASE WHEN t.copia_anes > 1 THEN 999 ELSE ROW_NUMBER() OVER ({$ordenAnes}) END AS rn_anes,
+            COALESCE(SUM(t.alto_med)      OVER ({$ordenMed} {$antes}), 0)  AS altos_antes_med,
+            COALESCE(SUM(1 - t.alto_med)  OVER ({$ordenMed} {$antes}), 0)  AS bases_antes_med,
+            COALESCE(SUM(t.alto_anes)     OVER ({$ordenAnes} {$antes}), 0) AS altos_antes_anes,
+            COALESCE(SUM(1 - t.alto_anes) OVER ({$ordenAnes} {$antes}), 0) AS bases_antes_anes
+        FROM cirugias_tipadas t
+    ),
+
+    /*
+     * Cabe en el cupo si lo ya pagado antes (altos + base, con base hasta su cantidad) no llegó al máximo y, si es
+     * base, todavía hay cupo de base. Así: alto valor primero hasta el máximo; base hasta su cantidad sin pasar el máximo.
+     */
+    cirugias_en_cupo AS (
+        SELECT
+            cr.*,
+            (cr.par_med IS NOT NULL AND cr.copia_medico = 1
+             AND cr.altos_antes_med + LEAST(cr.base_med, cr.bases_antes_med) < cr.max_med
+             AND (cr.alto_med = 1 OR cr.bases_antes_med < cr.base_med)) AS en_cupo_cirujano,
+            (cr.par_anes IS NOT NULL AND cr.copia_anes = 1
+             AND cr.altos_antes_anes + LEAST(cr.base_anes, cr.bases_antes_anes) < cr.max_anes
+             AND (cr.alto_anes = 1 OR cr.bases_antes_anes < cr.base_anes)) AS en_cupo_anes
+        FROM cirugias_rankeadas cr
+        WHERE cr.FechaFactura BETWEEN :fechaInicio AND :fechaFin
     ),
 
     cirugias_con_porcentajes AS (
         SELECT
-            cr.*,
-
-            (pc_med.IdParametrizacion IS NOT NULL AND cr.rn_medico <= pc_med.CantidadCupsBase) AS en_cupo_cirujano,
-            (pc_anes.IdParametrizacion IS NOT NULL AND cr.rn_anes <= pc_anes.CantidadCupsBase) AS en_cupo_anes,
-
+            ec.*,
             /* ===== PORCENTAJE CIRUJANO ===== */
             CASE
-                WHEN pc_med.IdParametrizacion IS NULL
-                    THEN 0
-                WHEN pcd_med.OIDCups IS NOT NULL
-                     AND cr.rn_medico <= pc_med.CantidadCupsBase
-                    THEN pcd_med.PorcentajeAplicado
-                WHEN pcd_med.OIDCups IS NULL
-                     AND cr.rn_medico <= pc_med.CantidadCupsBase
-                    THEN pc_med.PorcentajeBase
-                ELSE 0
+                WHEN NOT COALESCE(ec.en_cupo_cirujano, 0) THEN 0
+                WHEN ec.det_med IS NOT NULL THEN ec.pct_det_med
+                ELSE ec.pct_base_med
             END AS porcentaje_cirujano,
-
             /* ===== PORCENTAJE ANESTESIOLOGO ===== */
             CASE
-                WHEN pc_anes.IdParametrizacion IS NULL
-                    THEN 0
-                WHEN pcd_anes.OIDCups IS NOT NULL
-                     AND cr.rn_anes <= pc_anes.CantidadCupsBase
-                    THEN pcd_anes.PorcentajeAplicado
-                WHEN pcd_anes.OIDCups IS NULL
-                     AND cr.rn_anes <= pc_anes.CantidadCupsBase
-                    THEN pc_anes.PorcentajeBase
-                ELSE 0
+                WHEN NOT COALESCE(ec.en_cupo_anes, 0) THEN 0
+                WHEN ec.det_anes IS NOT NULL THEN ec.pct_det_anes
+                ELSE ec.pct_base_anes
             END AS porcentaje_anestesiologo
-
-        FROM cirugias_rankeadas cr
-
-        LEFT JOIN parametrizacion_cups pc_med
-            ON pc_med.IdEspecialidad = cr.IdEspecialidadMedico
-           AND pc_med.EstadoParametrizacion = 1
-        LEFT JOIN parametrizacion_cups_detalle pcd_med
-            ON pcd_med.IdParametrizacion = pc_med.IdParametrizacion
-           AND pcd_med.OIDCups = cr.OIDProcedimiento
-
-        LEFT JOIN parametrizacion_cups pc_anes
-            ON pc_anes.IdEspecialidad = cr.IdEspecialidadAnes
-           AND pc_anes.EstadoParametrizacion = 1
-        LEFT JOIN parametrizacion_cups_detalle pcd_anes
-            ON pcd_anes.IdParametrizacion = pc_anes.IdParametrizacion
-           AND pcd_anes.OIDCups = cr.OIDProcedimiento
-
-        WHERE cr.FechaFactura BETWEEN :fechaInicio AND :fechaFin
+        FROM cirugias_en_cupo ec
     )
     ";
 }
