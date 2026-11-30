@@ -31,7 +31,7 @@
     <link rel="shortcut icon" href="../Assets/ICON/hrm.png">
     
     <link rel="stylesheet" href="css/FormularioCups.css?v1.6">
-    <link rel="stylesheet" href="css/ParametrizacionCupsEditor.css?v=1.1">
+    <link rel="stylesheet" href="css/ParametrizacionCupsEditor.css?v=1.2">
 </head>
 <body>
 
@@ -196,7 +196,13 @@
                         <p class="cx-error" id="cx-error-regla" role="alert"></p>
 
                         <div class="cx-simulador">
-                            <div class="cx-sim-titulo">Pruebe la regla</div>
+                            <div class="cx-sim-titulo">Así se paga con esta regla</div>
+                            <p class="cx-ayuda cx-ej-ayuda">Ejemplos de una sola cirugía. Son solo para leer: cambian solos si cambia la regla.</p>
+                            <ul class="cx-ejemplos" id="cx-ejemplos"></ul>
+                            <p class="cx-leyenda"><span class="cx-mini-cupo cx-pago-alto"></span>alto valor <span class="cx-mini-cupo cx-pago-normal"></span>normal</p>
+
+                            <details class="cx-otro-caso">
+                            <summary>Calcular otro caso</summary>
                             <div class="cx-sim-entradas">
                                 <span>Si hizo</span>
                                 <div class="cx-contador">
@@ -215,6 +221,7 @@
                             <div class="cx-bandeja" id="cx-bandeja"></div>
                             <div class="cx-bandeja-sobran" id="cx-bandeja-sobran"></div>
                             <p class="cx-sim-resultado" id="cx-sim-resultado" aria-live="polite"></p>
+                            </details>
                         </div>
                     </section>
 
@@ -400,7 +407,7 @@
     <script src="https://cdn.datatables.net/1.13.4/js/dataTables.bootstrap5.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="js/ParametrizacionCupsEditor.js?v=1.0"></script>
+    <script src="js/ParametrizacionCupsEditor.js?v=1.1"></script>
     <script src="js/ParametrizacionCupsTablero.js?v=1.0"></script>
     
     <script>

@@ -257,7 +257,55 @@ window.EditorCups = (function () {
         pintarPie();
     }
 
+    /** Qué se paga en una cirugía con `normales` y `altos` hechos (misma regla que Modelo/Cirugia2.php). */
+    function pagoDe(normales, altos) {
+        const base = Math.max(estado.base, 0);
+        const maximo = Math.max(estado.maximo, 0);
+        const a = Math.min(altos, maximo);
+        const n = Math.max(Math.min(normales, base, maximo - a), 0);
+        return { altos: a, normales: n };
+    }
+
+    /** Casos de ejemplo de la regla actual, para leer (los del usuario con 2 normales y máximo 4). */
+    function pintarEjemplos() {
+        const caja = el('cx-ejemplos');
+        if (!caja) return;
+        const base = Math.max(estado.base, 0);
+        const maximo = Math.max(estado.maximo, 0);
+        if (maximo < 1 || maximo < base) {
+            caja.innerHTML = '<li class="cx-ayuda">Corrija el máximo por cirugía para ver los ejemplos.</li>';
+            return;
+        }
+        const casos = [];
+        if (base > 0) casos.push([base + 1, 0]);                                    // más normales de la cuenta
+        if (maximo > base && base > 0) casos.push([base, maximo - base]);           // normales completos + alto valor
+        if (maximo > base && base > 0) casos.push([base, maximo - base + 1]);       // un alto valor de más: desplaza un normal
+        if (maximo === base && base > 0) casos.push([base, 1]);                     // sin cupos extra: el alto valor entra primero
+        if (maximo > base && base > 0) casos.push([1, maximo]);                     // el alto valor llena todo: ningún normal
+        else casos.push([0, maximo + 1]);                                           // solo alto valor, más que el máximo
+        casos.push([1, 0]);                                                         // un solo CUPS
+        const vistos = new Set();
+        const hecho = (n, a) => [a ? `${a} de alto valor` : '', n ? `${n} ${n === 1 ? 'normal' : 'normales'}` : ''].filter(Boolean).join(' y ');
+        caja.innerHTML = casos
+            .filter(([n, a]) => { const k = n + '-' + a; if (vistos.has(k)) return false; vistos.add(k); return true; })
+            .map(([n, a]) => {
+                const p = pagoDe(n, a);
+                const total = p.altos + p.normales;
+                const fichas = '<span class="cx-mini-cupo cx-pago-alto"></span>'.repeat(Math.min(p.altos, 10))
+                    + '<span class="cx-mini-cupo cx-pago-normal"></span>'.repeat(Math.min(p.normales, 10));
+                let detalle = '';
+                if (p.altos && p.normales) detalle = `: ${hecho(p.normales, p.altos)}`;
+                else if (p.altos) detalle = ' de alto valor' + (n ? ' y ningún normal' : '');
+                else if (total) detalle = total === 1 ? ' normal' : ' normales';
+                return `<li>
+                    <span class="cx-ej-caso">Hizo ${hecho(n, a)}</span>
+                    <span class="cx-ej-pago"><span class="cx-mini-bandeja" aria-hidden="true">${fichas}</span><span>${total ? `se ${total === 1 ? 'paga' : 'pagan'} <strong>${total}</strong>${detalle}` : '<strong>no se paga ninguno</strong>'}</span></span>
+                </li>`;
+            }).join('');
+    }
+
     function pintarSimulador() {
+        pintarEjemplos();
         const base = Math.max(estado.base, 0);
         const maximo = Math.max(estado.maximo, 0);
         el('cx-sim-normales').value = sim.normales;

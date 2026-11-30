@@ -15,8 +15,21 @@ class Cirugia{
      *  3. Dentro de cada tipo, el orden es GrupoQX y ValorFacturacion de mayor a menor; los empates se resuelven siempre
      *     igual (mayor honorario y luego IdCirugia) para que el total liquidado y el detalle escojan las mismas filas.
      * Los periodos anteriores siguen con la consulta original sin cambios, para que se recalculen igual que antes.
+     * Algunas especialidades empiezan antes: ver INICIO_REGLAS_POR_ESPECIALIDAD.
      */
     const INICIO_REGLAS_CUPS = '2026-11-23';
+
+    /**
+     * Especialidades que usan las reglas nuevas antes que las demás: IdEspecialidad => primer día del corte.
+     * Ginecología y Obstetricia (53): desde la liquidación de NOVIEMBRE 2026 (corte 23-oct a 22-nov), al estrenar su
+     * parametrización con máximo 4 por cirugía y CUPS de alto valor. Aplica a los médicos de esa especialidad (rol de
+     * cirujano); sus anestesiólogos y las demás especialidades siguen con INICIO_REGLAS_CUPS.
+     * Ej. ingreso 1187429: uretrocolpopexia (alto) + colporrafia con reparación (alto) + histeropexia (normal) -> se
+     * pagan los 3; con la regla anterior solo 2 y el empate de Grupo QX 07 dejaba por fuera la colporrafia.
+     */
+    const INICIO_REGLAS_POR_ESPECIALIDAD = [53 => '2026-10-23'];
+
+    private $_inicioReglasPorMedico = [];
 
     private $_conexion;
     private $_IdCirugia;
@@ -85,7 +98,7 @@ class Cirugia{
     
 function obtenerHonorariosPorMedico($documentoMedico, $fechaInicio, $fechaFin)
 {
-    if ($this->usaReglasNuevas($fechaInicio)) {
+    if ($this->usaReglasNuevas($fechaInicio, $documentoMedico)) {
         return $this->honorariosPorMedicoDesdeDiciembre2026($documentoMedico, $fechaInicio, $fechaFin);
     }
 
@@ -264,7 +277,7 @@ function obtenerHonorariosPorMedico($documentoMedico, $fechaInicio, $fechaFin)
 
 public function ListarCirugiasConHonorarios($documentoMedico, $fechaInicio, $fechaFin)
 {
-    if ($this->usaReglasNuevas($fechaInicio)) {
+    if ($this->usaReglasNuevas($fechaInicio, $documentoMedico)) {
         return $this->listarCirugiasDesdeDiciembre2026($documentoMedico, $fechaInicio, $fechaFin);
     }
 
@@ -533,13 +546,14 @@ public function obtenerHonorariosPorMes($documentoMedico)
 
     $stmt = $this->_conexion->prepare($sql);
     $stmt->bindParam(':doc', $documentoMedico, PDO::PARAM_STR);
-    $stmt->bindValue(':inicioReglas', self::INICIO_REGLAS_CUPS . ' 00:00:00');
+    $inicioReglas = $this->inicioReglasPara($documentoMedico);
+    $stmt->bindValue(':inicioReglas', $inicioReglas . ' 00:00:00');
     $stmt->execute();
     $meses = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Lo facturado desde INICIO_REGLAS_CUPS (y dentro de los mismos 5 meses), con las reglas nuevas
+    // Lo facturado desde el inicio de las reglas nuevas de este médico (y dentro de los mismos 5 meses)
     $haceCincoMeses = $this->_conexion->query("SELECT DATE_SUB(CURDATE(), INTERVAL 5 MONTH)")->fetchColumn();
-    $desde = max(self::INICIO_REGLAS_CUPS, substr((string)$haceCincoMeses, 0, 10));
+    $desde = max($inicioReglas, substr((string)$haceCincoMeses, 0, 10));
     $nuevos = $this->honorariosPorMesDesdeDiciembre2026($documentoMedico, $desde);
     if (!$nuevos) {
         return $meses;
@@ -568,9 +582,30 @@ public function obtenerHonorariosPorMes($documentoMedico)
  * Reglas de honorarios desde el corte de diciembre 2026 (ver INICIO_REGLAS_CUPS)
  * =================================================================================================== */
 
-private function usaReglasNuevas($fechaInicio)
+private function usaReglasNuevas($fechaInicio, $documentoMedico)
 {
-    return substr(trim((string)$fechaInicio), 0, 10) >= self::INICIO_REGLAS_CUPS;
+    return substr(trim((string)$fechaInicio), 0, 10) >= $this->inicioReglasPara($documentoMedico);
+}
+
+/** Primer día desde el que se liquida con las reglas nuevas a este médico, según su especialidad. */
+private function inicioReglasPara($documentoMedico)
+{
+    $doc = (string)$documentoMedico;
+    if (!isset($this->_inicioReglasPorMedico[$doc])) {
+        $inicio = self::INICIO_REGLAS_CUPS;
+        if (self::INICIO_REGLAS_POR_ESPECIALIDAD) {
+            $stmt = $this->_conexion->prepare("SELECT DISTINCT IdEspecialidadMedico FROM medico WHERE DocumentoMedico = ?");
+            $stmt->execute([$doc]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $esp) {
+                $propio = self::INICIO_REGLAS_POR_ESPECIALIDAD[(int)$esp] ?? null;
+                if ($propio !== null && $propio < $inicio) {
+                    $inicio = $propio;
+                }
+            }
+        }
+        $this->_inicioReglasPorMedico[$doc] = $inicio;
+    }
+    return $this->_inicioReglasPorMedico[$doc];
 }
 
 private function diaInicioCorte()

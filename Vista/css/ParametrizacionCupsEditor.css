@@ -241,6 +241,34 @@
 .cx-cupo.cx-sobra.cx-de-normal { border-color: var(--cx-normal); color: var(--cx-normal); }
 .cx-bandeja-sobran { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .cx-sim-resultado { margin: 12px 0 0; font-size: 0.88rem; line-height: 1.45; }
+
+/* Ejemplos fijos de la regla (solo lectura) */
+.cx-ej-ayuda { margin: 2px 0 10px; }
+.cx-ejemplos { list-style: none; margin: 0; padding: 0 !important; display: flex; flex-direction: column; gap: 8px; }
+.cx-ejemplos li {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.cx-ej-caso { font-size: 0.82rem; color: var(--cx-tenue); }
+/* fichas a la izquierda y el texto en su propia columna: no salta de línea según cuántas fichas haya */
+.cx-ej-pago { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; font-size: 0.86rem; line-height: 1.35; }
+.cx-ej-pago strong { color: #fff; }
+.cx-ejemplos .cx-mini-cupo { width: 14px; height: 18px; border-radius: 4px; }
+.cx-mini-cupo.cx-pago-alto { background: var(--cx-alto); border: 1.5px solid var(--cx-alto); }
+.cx-mini-cupo.cx-pago-normal { background: var(--cx-normal); border: 1.5px solid var(--cx-normal); }
+.cx-leyenda { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 0.76rem; color: var(--cx-tenue); }
+.cx-leyenda .cx-mini-cupo { width: 12px; height: 15px; border-radius: 3px; display: inline-block; }
+.cx-leyenda .cx-mini-cupo + * { margin-right: 8px; }
+.cx-otro-caso { margin-top: 12px; border-top: 1px dashed var(--cx-borde-fuerte); padding-top: 10px; }
+.cx-otro-caso summary { cursor: pointer; font-size: 0.82rem; font-weight: 600; color: var(--cx-tenue); list-style: none; }
+.cx-otro-caso summary::-webkit-details-marker { display: none; }
+.cx-otro-caso summary::before { content: "▸ "; }
+.cx-otro-caso[open] summary::before { content: "▾ "; }
+.cx-otro-caso summary:hover { color: var(--cx-texto); }
 .cx-sim-resultado strong { color: #fff; }
 /* Solo movimiento, sin opacidad: si el navegador pausa la animación (pestaña oculta) la ficha igual se ve */
 @keyframes cx-entra { from { transform: translateY(6px) scale(0.9); } to { transform: none; } }
