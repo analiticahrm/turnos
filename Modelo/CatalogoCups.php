@@ -68,6 +68,14 @@ class CatalogoCups
         return null;
     }
 
+    /** Fila del catálogo (OID, Cups, Procedimiento) de un OID de procedimiento, o null si no está. */
+    function buscarOid($oid)
+    {
+        $this->cargar();
+        $oid = (int) $oid;
+        return $this->porOid[$oid] ?? null;
+    }
+
     /** Código CUPS de un OID de procedimiento, o null si no está en el catálogo. */
     function codigoDeOid($oid)
     {

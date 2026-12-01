@@ -28,7 +28,7 @@
 .cx-tablero *:focus-visible { outline: 2px solid var(--cx-alto); outline-offset: 2px; }
 
 /* input[type=search] trae box-sizing: content-box y el relleno lo sacaba de su columna */
-.cx-editor input, .cx-editor select, .cx-tablero input { box-sizing: border-box; }
+.cx-editor input, .cx-editor select, .cx-tablero input, .cx-tablero button { box-sizing: border-box; }
 
 .cx-editor *:focus-visible {
     outline: 2px solid var(--cx-alto);
@@ -678,6 +678,56 @@ button.cx-cifra small::after { content: " →"; }
     .cx-col-act { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
     .cx-col-act span { display: inline; margin: 0; }
     .cx-col-acciones { justify-content: flex-start; }
+}
+
+/* =====================================================================================================
+ * CUPS por evento (sección CUPS Evento de FormularioCups.php, js/ParametrizacionCupsEvento.js)
+ * ===================================================================================================== */
+.cx-evento-medicos-panel { position: sticky; top: 110px; padding: 16px; }
+.cx-evento-medicos-panel h3 { margin-bottom: 10px; }
+.cx-evento-medicos-panel .cx-busqueda { margin-bottom: 10px; }
+.cx-medicos { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+.cx-medico > span:first-child { min-width: 0; }
+.cx-medico .cx-cuenta { flex-shrink: 0; }
+.cx-repetido { margin-left: 8px; font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--cx-alto); color: var(--cx-alto-texto); white-space: nowrap; }
+.cx-medico {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--cx-texto);
+    padding: 9px 12px;
+    cursor: pointer;
+}
+.cx-medico:hover { border-color: var(--cx-borde-fuerte); }
+.cx-medico.cx-activo { border-color: var(--cx-normal); background: var(--cx-normal-suave); }
+.cx-medico strong { display: block; font-size: 0.84rem; line-height: 1.25; color: #fff; }
+.cx-medico small { display: block; font-size: 0.72rem; color: var(--cx-tenue); margin-top: 2px; }
+.cx-medicos-sep { font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cx-tenue); margin: 10px 4px 2px; }
+.cx-evento-cabecera { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cx-evento-cabecera h3 { font-size: 1.15rem; margin: 0; }
+.cx-evento-nota {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    font-size: 0.8rem;
+    color: var(--cx-tenue);
+    line-height: 1.45;
+}
+.cx-evento-detalle .cx-buscador-fila { grid-template-columns: minmax(0, 1fr); }
+.cx-oid { font-family: var(--cx-mono); color: var(--cx-tenue); }
+.cx-btn-peligro { background: var(--cx-peligro); color: #2a0703; padding: 5px 12px !important; font-size: 0.8rem !important; }
+.cx-evento-vacio { text-align: center; padding: 60px 20px; color: var(--cx-tenue); }
+.cx-evento-vacio i { display: block; font-size: 2rem; margin-bottom: 12px; color: var(--cx-normal); opacity: 0.7; }
+@media (max-width: 1100px) {
+    .cx-evento-medicos-panel { position: static; }
+    .cx-medicos { max-height: 40vh; }
 }
 
 /* ---------- Responsivo ---------- */

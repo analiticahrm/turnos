@@ -86,6 +86,58 @@ switch ($option) {
         echo json_encode($option == 'Ingresar' ? $objetoCupsEvento->insertar() : $objetoCupsEvento->modificar());
         break;
 
+    case "AgregarVarios":
+        // Pantalla CUPS por evento (js/ParametrizacionCupsEvento.js): agrega uno o varios procedimientos a un médico.
+        // Llegan por OID (lo que guarda la tabla), tomados del catálogo; se descartan los repetidos y los que no existen.
+        $documento = documentoMedicoEnviado($objetoCupsEvento);
+        if (!$documento) {
+            responderError('Seleccione un médico válido.');
+            break;
+        }
+        $oids = json_decode($_POST['Oids'] ?? '[]', true);
+        if (!is_array($oids) || !$oids) {
+            responderError('No se recibió ningún CUPS para agregar.');
+            break;
+        }
+        $agregados = [];
+        $repetidos = [];
+        $noEncontrados = [];
+        $errores = [];
+        foreach (array_unique(array_map('intval', $oids)) as $oid) {
+            $procedimiento = $oid > 0 ? $catalogo->buscarOid($oid) : null;
+            if (!$procedimiento) {
+                $noEncontrados[] = $oid;
+                continue;
+            }
+            $objetoCupsEvento->_set('_IdCupsEvento', '');
+            $objetoCupsEvento->_set('_DocumentoMedico', $documento);
+            $objetoCupsEvento->_set('_Cups', $procedimiento['OID']);
+            if ($objetoCupsEvento->existeAsignacion('')) {
+                $repetidos[] = $procedimiento['Cups'];
+                continue;
+            }
+            $objetoCupsEvento->_set('_Descripcion', htmlspecialchars($procedimiento['Procedimiento']));
+            $resultado = $objetoCupsEvento->insertar();
+            if (!empty($resultado['success'])) {
+                $agregados[] = [
+                    'IdCupsEvento' => $resultado['IdCupsEvento'],
+                    'Cups' => $procedimiento['OID'],
+                    'CupsCodigo' => $procedimiento['Cups'],
+                    'Descripcion' => htmlspecialchars($procedimiento['Procedimiento']),
+                ];
+            } else {
+                $errores[] = $resultado['message'];
+            }
+        }
+        echo json_encode([
+            'success' => !$errores,
+            'message' => $errores ? implode(' ', array_unique($errores)) : '',
+            'agregados' => $agregados,
+            'repetidos' => $repetidos,
+            'noEncontrados' => $noEncontrados,
+        ]);
+        break;
+
     case "BuscarCodigo":
         // Para que la pantalla muestre el procedimiento antes de guardar.
         $codigo = trim($_POST["Cups"] ?? ($_GET["Cups"] ?? ''));

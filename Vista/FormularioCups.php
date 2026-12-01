@@ -31,7 +31,7 @@
     <link rel="shortcut icon" href="../Assets/ICON/hrm.png">
     
     <link rel="stylesheet" href="css/FormularioCups.css?v1.6">
-    <link rel="stylesheet" href="css/ParametrizacionCupsEditor.css?v=1.2">
+    <link rel="stylesheet" href="css/ParametrizacionCupsEditor.css?v=1.3">
 </head>
 <body>
 
@@ -275,96 +275,73 @@
                 </footer>
             </div>
         </div>
-        <!-- CUPS por Médico Content -->
+        <!-- CUPS por evento: médicos a la izquierda, sus CUPS a la derecha (js/ParametrizacionCupsEvento.js) -->
         <div id="cups-medico-content" class="section-content">
-            <div class="card card-custom">
-                <div class="card-header card-header-custom">
-                    <i class="fas fa-user-md me-2"></i>Gestión de CUPS por Médico
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-12 mb-4">
-                            <button class="btn btn-primary-custom" id="btn-nuevo-cups-medico" data-bs-toggle="modal" data-bs-target="#modal-cups-medico">
-                                <i class="fas fa-plus-circle me-2"></i>Agregar CUPS a Médico
-                            </button>
-                        </div>
+            <div class="cx-tablero" id="cx-evento">
+                <header class="cx-tablero-cabecera">
+                    <div>
+                        <span class="cx-eyebrow">Honorarios de cirugía</span>
+                        <h2>CUPS por evento</h2>
+                        <p>Procedimientos que a un médico se le pagan por evento: no entran en su liquidación de honorarios de cirugía ni ocupan cupo. Elija el médico y agregue o quite sus CUPS; cada cambio se guarda al momento.</p>
                     </div>
-                    
-                    <div class="row mb-3">
-                        <div class="col-md-4">
-                            <div class="search-box">
-                                <input type="text" class="form-control" id="search-cups-medico" placeholder="Buscar por médico, código o descripción...">
-                                <i class="fas fa-search"></i>
+                </header>
+
+                <div class="cx-cuerpo">
+                    <section class="cx-panel cx-evento-medicos-panel" aria-labelledby="cx-evento-medicos-titulo">
+                        <h3 id="cx-evento-medicos-titulo">Médicos</h3>
+                        <div class="cx-busqueda">
+                            <i class="fas fa-search" aria-hidden="true"></i>
+                            <input type="search" id="cx-evento-buscar-medico" placeholder="Buscar médico o documento" aria-label="Buscar médico" autocomplete="off">
+                        </div>
+                        <div class="cx-medicos" id="cx-evento-medicos"></div>
+                    </section>
+
+                    <section class="cx-panel cx-evento-detalle-panel" aria-live="polite">
+                        <div class="cx-evento-vacio" id="cx-evento-vacio">
+                            <i class="fas fa-user-md"></i>
+                            Elija un médico a la izquierda para ver y cambiar sus CUPS por evento.
+                        </div>
+
+                        <div class="cx-evento-detalle" id="cx-evento-detalle" hidden>
+                            <div class="cx-evento-cabecera">
+                                <div>
+                                    <span class="cx-eyebrow">CUPS por evento de</span>
+                                    <h3 id="cx-evento-nombre"></h3>
+                                    <p class="cx-ayuda mt-1" id="cx-evento-sub"></p>
+                                </div>
+                                <span class="cx-cuenta" id="cx-evento-total">0</span>
+                            </div>
+                            <p class="cx-evento-nota">Estos procedimientos se excluyen de la liquidación de honorarios de cirugía de este médico. Agregar o quitar uno cambia las liquidaciones que todavía no se han guardado.</p>
+
+                            <div class="cx-buscador">
+                                <div class="cx-buscador-fila">
+                                    <div class="cx-busqueda">
+                                        <i class="fas fa-search" aria-hidden="true"></i>
+                                        <input type="search" id="cx-evento-buscar" autocomplete="off" aria-label="Buscar CUPS para agregar"
+                                               placeholder="Agregar CUPS: código o parte del nombre">
+                                    </div>
+                                </div>
+                                <div class="cx-resultados" id="cx-evento-resultados" role="listbox" aria-label="CUPS del catálogo"></div>
+                            </div>
+
+                            <div class="cx-lista-cabecera">
+                                <input type="search" id="cx-evento-filtrar" class="form-control" placeholder="Filtrar los de este médico" aria-label="Filtrar los CUPS de este médico">
+                                <span class="cx-mostrando" id="cx-evento-mostrando"></span>
+                            </div>
+                            <div class="cx-tabla-envoltura">
+                                <table class="cx-tabla">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Código</th>
+                                            <th scope="col">Procedimiento</th>
+                                            <th scope="col"><span class="visually-hidden">Quitar</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="cx-evento-lista"></tbody>
+                                </table>
                             </div>
                         </div>
-                        <div class="col-md-3">
-                            <select class="form-select" id="filter-medico-cups">
-                                <option value="">Filtrar por médico</option>
-                            </select>
-                        </div>
-                        <div class="col-md-2">
-                            <button class="btn btn-outline-secondary w-100" id="btn-refresh-cups-medico">
-                                <i class="fas fa-sync-alt me-2"></i>Actualizar
-                            </button>
-                        </div>
-                    </div>
-                    
-                    <div class="table-responsive">
-                        <table class="table table-hover" id="table-cups-medico">
-                            <thead>
-                                <tr>
-                                    <th>Médico</th>
-                                    <th>Código CUPS</th>
-                                    <th>Descripción</th>
-                                    <th>Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody id="cups-medico-body">
-                                <tr>
-                                    <td colspan="4" class="text-center text-muted py-4">
-                                        <i class="fas fa-info-circle me-2"></i>
-                                        Cargando datos...
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    
-    <!-- Modal para agregar/editar CUPS de médico -->
-    <div class="modal fade" id="modal-cups-medico" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="modal-cups-title">Agregar CUPS a Médico</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <form id="form-cups-medico">
-                        <input type="hidden" id="edit-id-cups-medico">
-                        <div class="mb-3">
-                            <label for="medico-select" class="form-label">Médico <span class="text-danger">*</span></label>
-                            <select class="form-select" id="medico-select" required>
-                                <option value="">Seleccione un médico</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label for="cups-codigo" class="form-label">Código CUPS <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="cups-codigo" placeholder="Ej: 510001" required>
-                            <div class="form-text" id="cups-codigo-ayuda">Código de 6 dígitos; se valida contra el catálogo de procedimientos del hospital.</div>
-                        </div>
-                        <div class="mb-3">
-                            <label for="cups-descripcion" class="form-label">Descripción</label>
-                            <input type="text" class="form-control" id="cups-descripcion" placeholder="Si la deja vacía se usa la del catálogo">
-                        </div>
-                    </form>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="button" class="btn btn-primary-custom" id="btn-guardar-cups-medico">Guardar</button>
+                    </section>
                 </div>
             </div>
         </div>
@@ -409,6 +386,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="js/ParametrizacionCupsEditor.js?v=1.1"></script>
     <script src="js/ParametrizacionCupsTablero.js?v=1.0"></script>
+    <script src="js/ParametrizacionCupsEvento.js?v=1.0"></script>
     
     <script>
         // Variables globales
@@ -957,384 +935,9 @@ function eliminarParametrizacion(idParametrizacion, nombreEspecialidad) {
         
         
         // ============================================
-        // SECCIÓN: CUPS POR MÉDICO
+        // SECCIÓN: CUPS POR EVENTO (js/ParametrizacionCupsEvento.js)
         // ============================================
-        
-        // Variables para CUPS por Médico
-        let cupsMedicoData = [];
-        let medicosList = [];
-        
-        // URLs de API para CUPS por Médico
-        const API_CUPS_MEDICO = '../Controlador/ControladorCupsEvento.php';
-        const API_MEDICOS = '../Controlador/ControladorMedico.php?Accion=listarfull';
-        
-        // Cargar médicos para el select
-        function cargarMedicosSelect() {
-            $.ajax({
-                url: API_MEDICOS,
-                method: 'GET',
-                dataType: 'json',
-                success: function(data) {
-                    medicosList = Array.isArray(data) ? data : [];
-                    const selectMedico = $('#medico-select');
-                    const filterMedico = $('#filter-medico-cups');
-                    
-                    selectMedico.empty();
-                    filterMedico.empty();
-                    
-                    selectMedico.append('<option value="">Seleccione un médico</option>');
-                    filterMedico.append('<option value="">Filtrar por médico</option>');
-                    
-                    medicosList.forEach(medico => {
-                        const nombre = medico.NombreMedico || `${medico.Nombre} ${medico.Apellido}` || 'Sin nombre';
-                        selectMedico.append(`<option value="${medico.IdMedico}">${nombre}</option>`);
-                        filterMedico.append(`<option value="${medico.IdMedico}">${nombre}</option>`);
-                    });
-                },
-                error: function(xhr, status, error) {
-                    console.error('Error cargando médicos:', error);
-                }
-            });
-        }
-        
-        // Cargar lista de CUPS por médico
-        function cargarCupsMedico() {
-            $('#cups-medico-body').html(`
-                <tr>
-                    <td colspan="4" class="text-center py-4">
-                        <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Cargando...</span>
-                        </div>
-                        <p class="mt-2">Cargando datos...</p>
-                    </td>
-                </tr>
-            `);
-            
-            $.ajax({
-                url: API_CUPS_MEDICO + '?Accion=Listar',
-                method: 'GET',
-                dataType: 'json',
-                success: function(data) {
-                    cupsMedicoData = Array.isArray(data) ? data : [];
-                    renderCupsMedicoTable(cupsMedicoData);
-                },
-                error: function(xhr, status, error) {
-                    console.error('Error cargando CUPS por médico:', error);
-                    $('#cups-medico-body').html(`
-                        <tr>
-                            <td colspan="4" class="text-center text-danger py-4">
-                                <i class="fas fa-exclamation-triangle me-2"></i>
-                                Error al cargar los datos
-                            </td>
-                        </tr>
-                    `);
-                }
-            });
-        }
-        
-        // Renderizar tabla de CUPS por médico
-        function renderCupsMedicoTable(data) {
-            // Destruir la DataTable ANTES de tocar el tbody: destroy() vuelve a poner las filas que tenía guardadas,
-            // y si se hace después tapa las nuevas (no se veía lo recién guardado ni funcionaba el filtro por médico).
-            clearTimeout(window.temporizadorTablaCupsMedico);
-            if ($.fn.DataTable.isDataTable('#table-cups-medico')) {
-                $('#table-cups-medico').DataTable().destroy();
-            }
-            const tbody = $('#cups-medico-body');
-            tbody.empty();
 
-            if (data.length === 0) {
-                tbody.html(`
-                    <tr>
-                        <td colspan="4" class="text-center text-muted py-4">
-                            <i class="fas fa-info-circle me-2"></i>
-                            No hay CUPS asignados a médicos
-                        </td>
-                    </tr>
-                `);
-                return;
-            }
-            
-            data.forEach(item => {
-                // item.Cups es el OID del procedimiento; item.CupsCodigo, el código CUPS de 6 dígitos.
-                const codigo = item.CupsCodigo || `OID ${item.Cups}`;
-                const fila = `
-                    <tr data-id="${item.IdCupsEvento}">
-                        <td>${item.NombreMedico || 'Sin nombre'}</td>
-                        <td>${codigo}<small class="text-muted d-block">OID ${item.Cups}</small></td>
-                        <td>${item.Descripcion || '-'}</td>
-                        <td class="actions">
-                            <button class="btn btn-sm btn-outline-primary btn-editar-cups-medico" data-id="${item.IdCupsEvento}" data-medico="${item.NombreMedico || ''}" data-cups="${codigo}">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                            <button class="btn btn-sm btn-outline-danger btn-eliminar-cups-medico" data-id="${item.IdCupsEvento}" data-medico="${item.NombreMedico || ''}" data-cups="${codigo}">
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </td>
-                    </tr>
-                `;
-                tbody.append(fila);
-            });
-            
-            // Inicializar DataTable con las filas recién pintadas
-            window.temporizadorTablaCupsMedico = setTimeout(() => {
-                if ($.fn.DataTable.isDataTable('#table-cups-medico')) {
-                    return;
-                }
-                $('#table-cups-medico').DataTable({
-                    language: {
-                        url: '//cdn.datatables.net/plug-ins/1.13.4/i18n/es-ES.json'
-                    },
-                    pageLength: 10,
-                    responsive: true,
-                    ordering: true,
-                    columnDefs: [
-                        { targets: [3], orderable: false }
-                    ]
-                });
-            }, 100);
-        }
-        
-        // Guardar nuevo CUPS para médico
-        function guardarCupsMedico() {
-            const id = $('#edit-id-cups-medico').val();
-            const medicoId = $('#medico-select').val();
-            const cups = $('#cups-codigo').val().trim();
-            const descripcion = $('#cups-descripcion').val().trim();
-            
-            if (!medicoId) {
-                Swal.fire('Error', 'Debe seleccionar un médico', 'error');
-                return;
-            }
-            
-            if (!cups) {
-                Swal.fire('Error', 'Debe ingresar el código CUPS', 'error');
-                return;
-            }
-            
-            const accion = id ? 'Actualizar' : 'Ingresar';
-            const data = {
-                Accion: accion,
-                IdMedico: medicoId,
-                Cups: cups,
-                Descripcion: descripcion
-            };
-            
-            if (id) {
-                data.IdCupsEvento = id;
-            }
-            
-            Swal.fire({
-                title: id ? '¿Actualizar CUPS?' : '¿Guardar CUPS?',
-                text: id ? 'Esta acción actualizará el CUPS asignado al médico.' : 'Esta acción asignará este CUPS al médico seleccionado.',
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: id ? 'Actualizar' : 'Guardar',
-                cancelButtonText: 'Cancelar',
-                showLoaderOnConfirm: true,
-                preConfirm: () => {
-                    return new Promise((resolve, reject) => {
-                        $.ajax({
-                            url: API_CUPS_MEDICO + '?Accion=' + accion,
-                            method: 'POST',
-                            data: data,
-                            dataType: 'json',
-                            success: function(response) {
-                                if (response && (response.success === true || response === true)) {
-                                    resolve(response);
-                                } else {
-                                    reject(response.message || response.error || 'Error al guardar');
-                                }
-                            },
-                            error: function(xhr, status, error) {
-                                reject('Error de conexión: ' + error);
-                            }
-                        });
-                    });
-                }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    Swal.fire('Éxito', id ? 'CUPS actualizado correctamente' : 'CUPS asignado correctamente', 'success');
-                    $('#modal-cups-medico').modal('hide');
-                    resetFormCupsMedico();
-                    cargarCupsMedico();
-                }
-            }).catch((error) => {
-                Swal.fire('Error', error, 'error');
-            });
-        }
-        
-        // Editar CUPS de médico
-        function editarCupsMedico(id, medico, cups) {
-            $.ajax({
-                url: API_CUPS_MEDICO + '?Accion=ListarPorId',
-                method: 'POST',
-                data: { IdCupsEvento: id },
-                dataType: 'json',
-                success: function(response) {
-                    if (response && response.length > 0) {
-                        const item = response[0];
-                        $('#edit-id-cups-medico').val(item.IdCupsEvento);
-                        $('#medico-select').val(item.IdMedico);
-                        $('#cups-codigo').val(item.CupsCodigo || '');
-                        $('#cups-descripcion').val(item.Descripcion || '');
-                        $('#modal-cups-title').text('Editar CUPS de Médico');
-                        $('#modal-cups-medico').modal('show');
-                    } else {
-                        Swal.fire('Error', 'No se encontró el registro', 'error');
-                    }
-                },
-                error: function(xhr, status, error) {
-                    Swal.fire('Error', 'Error al cargar los datos', 'error');
-                }
-            });
-        }
-        
-        // Eliminar CUPS de médico
-        function eliminarCupsMedico(id, nombreMedico, cupsCodigo) {
-            Swal.fire({
-                title: '¿Eliminar CUPS?',
-                text: `Esta acción eliminará la asignación del CUPS ${cupsCodigo} al médico ${nombreMedico}.`,
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonText: 'Eliminar',
-                cancelButtonText: 'Cancelar',
-                confirmButtonColor: '#e74c3c',
-                showLoaderOnConfirm: true,
-                preConfirm: () => {
-                    return new Promise((resolve, reject) => {
-                        $.ajax({
-                            url: API_CUPS_MEDICO + '?Accion=Eliminar',
-                            method: 'POST',
-                            data: { IdCupsEvento: id },
-                            dataType: 'json',
-                            success: function(response) {
-                                if (response && (response.success === true || response === true)) {
-                                    resolve(response);
-                                } else {
-                                    reject(response.message || response.error || 'Error al eliminar');
-                                }
-                            },
-                            error: function(xhr, status, error) {
-                                reject('Error de conexión: ' + error);
-                            }
-                        });
-                    });
-                }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    Swal.fire('Eliminado', 'CUPS eliminado correctamente', 'success');
-                    cargarCupsMedico();
-                }
-            }).catch((error) => {
-                Swal.fire('Error', error, 'error');
-            });
-        }
-        
-        // Resetear formulario de CUPS por médico
-        function resetFormCupsMedico() {
-            $('#form-cups-medico')[0].reset();
-            $('#edit-id-cups-medico').val('');
-            $('#medico-select').val('');
-            $('#cups-codigo').val('');
-            $('#cups-descripcion').val('');
-            $('#cups-codigo-ayuda').removeClass('text-success text-danger')
-                .text('Código de 6 dígitos; se valida contra el catálogo de procedimientos del hospital.');
-            $('#modal-cups-title').text('Agregar CUPS a Médico');
-        }
-
-        // Muestra el procedimiento del código escrito (o avisa que no existe) antes de guardar.
-        function validarCodigoCupsMedico() {
-            const codigo = $('#cups-codigo').val().trim();
-            const ayuda = $('#cups-codigo-ayuda');
-            if (!codigo) {
-                return;
-            }
-            ayuda.removeClass('text-success text-danger').text('Buscando en el catálogo...');
-            $.ajax({
-                url: API_CUPS_MEDICO + '?Accion=BuscarCodigo',
-                method: 'POST',
-                data: { Cups: codigo },
-                dataType: 'json',
-                success: function(response) {
-                    if ($('#cups-codigo').val().trim() !== codigo) {
-                        return; // el usuario ya cambió el código
-                    }
-                    if (response && response.success) {
-                        ayuda.addClass('text-success').text(`${response.Cups} — ${response.Procedimiento}`);
-                        if (!$('#cups-descripcion').val().trim()) {
-                            $('#cups-descripcion').val(response.Procedimiento);
-                        }
-                    } else {
-                        ayuda.addClass('text-danger').text((response && response.message) || 'Código no encontrado');
-                    }
-                },
-                error: function() {
-                    ayuda.addClass('text-danger').text('No se pudo consultar el catálogo');
-                }
-            });
-        }
-        
-        // Filtrar tabla de CUPS por médico
-        function filtrarCupsMedico() {
-            const searchTerm = $('#search-cups-medico').val().toLowerCase();
-            const filterMedico = $('#filter-medico-cups').val();
-            
-            let filteredData = [...cupsMedicoData];
-            
-            if (searchTerm) {
-                filteredData = filteredData.filter(item => {
-                    const medico = (item.NombreMedico || '').toLowerCase();
-                    const cups = `${item.CupsCodigo || ''} ${item.Cups || ''}`.toLowerCase();
-                    const descripcion = (item.Descripcion || '').toLowerCase();
-                    return medico.includes(searchTerm) || cups.includes(searchTerm) || descripcion.includes(searchTerm);
-                });
-            }
-
-            if (filterMedico) {
-                // Se compara por documento: un mismo médico puede tener varias filas (IdMedico) en medico.
-                const elegido = medicosList.find(m => m.IdMedico == filterMedico);
-                const documento = elegido ? String(elegido.DocumentoMedico) : null;
-                filteredData = filteredData.filter(item =>
-                    documento ? String(item.DocumentoMedico) === documento : item.IdMedico == filterMedico);
-            }
-            
-            renderCupsMedicoTable(filteredData);
-        }
-        
-        // ============================================
-        // CONFIGURACIÓN DE EVENTOS ADICIONALES
-        // ============================================
-        
-        function configurarEventosCupsMedico() {
-            // Botón guardar CUPS médico
-            $('#btn-guardar-cups-medico').off('click').on('click', guardarCupsMedico);
-            $('#cups-codigo').off('change').on('change', validarCodigoCupsMedico);
-            
-            // Eventos para botones dinámicos (usando event delegation)
-            $(document).on('click', '.btn-editar-cups-medico', function() {
-                const id = $(this).data('id');
-                const medico = $(this).data('medico');
-                const cups = $(this).data('cups');
-                editarCupsMedico(id, medico, cups);
-            });
-            
-            $(document).on('click', '.btn-eliminar-cups-medico', function() {
-                const id = $(this).data('id');
-                const medico = $(this).data('medico');
-                const cups = $(this).data('cups');
-                eliminarCupsMedico(id, medico, cups);
-            });
-            
-            // Búsqueda y filtros
-            $('#search-cups-medico').off('keyup').on('keyup', filtrarCupsMedico);
-            $('#filter-medico-cups').off('change').on('change', filtrarCupsMedico);
-            $('#btn-refresh-cups-medico').off('click').on('click', cargarCupsMedico);
-            
-            // Resetear modal al cerrar
-            $('#modal-cups-medico').off('hidden.bs.modal').on('hidden.bs.modal', resetFormCupsMedico);
-        }
-        
         // Modificar la función mostrarSeccion para incluir la nueva sección
         function mostrarSeccionActualizada(section, opciones) {
             opciones = opciones || {};
@@ -1349,7 +952,7 @@ function eliminarParametrizacion(idParametrizacion, nombreEspecialidad) {
                 'dashboard': 'Dashboard',
                 'parametrizaciones': 'Parametrizaciones de CUPS',
                 'nueva-parametrizacion': opciones.idParametrizacion ? 'Editar parametrización' : 'Nueva Parametrización',
-                'cups-medico': 'CUPS por Médico'
+                'cups-medico': 'CUPS por evento'
             };
             $('#page-title').text(titulos[section] || 'Dashboard');
 
@@ -1367,7 +970,7 @@ function eliminarParametrizacion(idParametrizacion, nombreEspecialidad) {
             } else if (section === 'dashboard') {
                 recargarDatosCompletos();
             } else if (section === 'cups-medico') {
-                cargarCupsMedico();
+                EventoCups.abrir();
             }
         }
         
@@ -1381,9 +984,8 @@ function eliminarParametrizacion(idParametrizacion, nombreEspecialidad) {
         $(document).ready(function() {
             // ... código existente ...
             
-            // Inicializar sección de CUPS por médico
-            cargarMedicosSelect();
-            configurarEventosCupsMedico();
+            // Sección CUPS por evento: se cargan los datos al abrirla
+            EventoCups.iniciar();
             
             // Agregar nueva opción al sidebar si no existe
             if ($('.sidebar .nav-link[data-section="cups-medico"]').length === 0) {
