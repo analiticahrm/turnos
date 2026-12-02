@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="css/AsignacionTurnos.css?v=7">
     <link rel="stylesheet" href="css/PortalEnfermeria.css?v=7">
     <link rel="stylesheet" href="css/CampanaEnfermeria.css?v=2">
-    <link rel="stylesheet" href="css/CambiosTurno.css?v=7">
+    <link rel="stylesheet" href="css/CambiosTurno.css?v=8">
     <link rel="stylesheet" href="css/AgendasPortal.css?v=2">
 </head>
 <body>
@@ -35,7 +35,14 @@
     $esAdministrador = Permisos::esAdmin() || Permisos::tieneGlobal('permisos.administrar');
     $esEnfermeria = !Permisos::esAdmin() && Permisos::tiene('portal.acceder');
     if (!$esEnfermeria && !$esAdministrador) {
-        header("location:../Vista/index.php?mensaje=sin_permiso");
+        // Sin portal: a la vista de médicos si puede; si tampoco (rol de enfermería sin "Entrar al portal"), aviso aquí
+        // en vez de ir y volver entre index.php y esta página.
+        if (Permisos::puedeVistaMedicos()) {
+            header("location:../Vista/index.php?mensaje=sin_permiso");
+            exit;
+        }
+        echo '<div style="padding:40px;font-family:sans-serif">Tu usuario no tiene acceso al portal de enfermería. Pide al administrador que revise tus permisos.'
+            . ' <a href="../Modelo/CerrarSesion.php">Cerrar sesión</a></div></body></html>';
         exit;
     }
     $vistaPrevia = '';
@@ -118,12 +125,18 @@
                 <?php if ($esEnfermeria && Permisos::tieneAccesoConsola()): ?>
                 <a class="btn-cambiar-vista" href="../Vista/CoordinacionEnfermeria.php" title="Tienes permisos de coordinación"><i class="fas fa-clipboard-list"></i> <span>Coordinación</span></a>
                 <?php endif; ?>
+                <?php if ($esEnfermeria && Permisos::puedeVistaMedicos()): /* permiso "Ir a la vista de médicos" */ ?>
+                <a class="btn-cambiar-vista" href="../Vista/index.php" title="Ir a la vista de médicos"><i class="fas fa-stethoscope"></i> <span>Vista de médicos</span></a>
+                <?php endif; ?>
                 <div id="campana-enfermeria" class="campana"></div>
                 <img src="../Assets/ICON/PERFIL.png" alt="Foto de perfil">
                 <div class="user-details">
                     <span class="user-name"><?php echo htmlspecialchars($nombreUsuario); ?></span>
                     <span class="user-role"><?php echo htmlspecialchars($tipoRol); ?></span>
                 </div>
+                <?php if ($esEnfermeria): ?>
+                <a class="btn-salir-sesion" href="../Modelo/CerrarSesion.php" title="Cerrar sesión" aria-label="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> <span>Salir</span></a>
+                <?php endif; ?>
             </div>
         </div>
 

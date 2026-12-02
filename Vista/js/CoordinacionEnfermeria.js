@@ -152,12 +152,95 @@
 
         // Funciones para mostrar/ocultar modales
         function showModal(modalId) {
-            document.getElementById(modalId).classList.add('show');
+            const modal = document.getElementById(modalId);
+            // Formulario de un maestro abierto con el botón "Ver" (sin permiso de editar): en solo lectura.
+            const maestro = MODAL_DE_MAESTRO[modalId];
+            if (maestro) {
+                const soloVer = window._maestroSoloVer === maestro
+                    || (!puedeMaestro(maestro, 'crear') && !puedeMaestro(maestro, 'editar'));
+                window._maestroSoloVer = null;
+                modalSoloLectura(modal, soloVer);
+            }
+            modal.classList.add('show');
         }
 
         function hideModal(modalId) {
-            document.getElementById(modalId).classList.remove('show');
+            const modal = document.getElementById(modalId);
+            modal.classList.remove('show');
+            if (MODAL_DE_MAESTRO[modalId]) modalSoloLectura(modal, false);
         }
+
+// ---------------------------------------------------------------- permisos de los maestros
+// Ver, crear, editar y eliminar de cada maestro (window.MAESTROS_PERM, lo arma CoordinacionEnfermeria.php con
+// Permisos::tiene). Solo deciden qué botones se ven: el servidor vuelve a validar cada cambio.
+function puedeMaestro(maestro, op) {
+    if (!window.MAESTROS_PERM) return true; // página vieja en caché sin el dato: como antes
+    const p = window.MAESTROS_PERM[maestro];
+    return !!(p && p[op]);
+}
+
+// Formulario (modal) de cada maestro.
+const MODAL_DE_MAESTRO = {
+    'nueva-enfermero-modal': 'enfermeros', 'nueva-perfil-modal': 'perfiles', 'excepcion-modal': 'excepciones',
+    'servicio-modal': 'servicios', 'nueva-generalidad-modal': 'generalidades', 'tipo-turno-modal': 'tiposturno',
+    'esquema-modal': 'esquemas', 'nueva-empresa-modal': 'empresas'
+};
+
+// Botones de la columna de acciones de una tabla de maestro: Editar (o Ver, en solo lectura, si no puede editar) y
+// Eliminar solo con ese permiso. fnAbrir / fnEliminar: nombre de la función global que recibe el id.
+function botonesFilaMaestro(maestro, id, fnAbrir, fnEliminar) {
+    const estilo = 'padding: 5px 10px; font-size: 0.8rem;';
+    const idJs = /^\d+$/.test(String(id)) ? String(id) : JSON.stringify(id); // número sin comillas, como antes
+    let h = puedeMaestro(maestro, 'editar')
+        ? `<button class="btn-outline" onclick='${fnAbrir}(${idJs})' style="${estilo}" title="Editar"><i class="fas fa-edit"></i></button>`
+        : `<button class="btn-outline" onclick='verRegistroMaestro("${maestro}", "${fnAbrir}", ${idJs})' style="${estilo}" title="Ver"><i class="fas fa-eye"></i></button>`;
+    if (fnEliminar && puedeMaestro(maestro, 'eliminar')) {
+        h += ` <button class="btn-outline" onclick='${fnEliminar}(${idJs})' style="${estilo}" title="Eliminar"><i class="fas fa-trash"></i></button>`;
+    }
+    return h;
+}
+
+// Abre el formulario del registro en solo lectura (lo aplica showModal al abrirse).
+function verRegistroMaestro(maestro, fnAbrir, id) {
+    window._maestroSoloVer = maestro;
+    if (typeof window[fnAbrir] === 'function') window[fnAbrir](id);
+}
+
+// Solo lectura de un formulario: deshabilita sus campos (también los que se pinten después, p. ej. los perfiles de un
+// servicio que llegan del servidor), oculta Guardar y cambia Cancelar por Cerrar. Al cerrarlo todo vuelve a como estaba.
+function modalSoloLectura(modal, activo) {
+    if (!modal) return;
+    const cuerpo = modal.querySelector('.modal-body');
+    if (!cuerpo) return;
+    const bloquear = () => cuerpo.querySelectorAll('input:not([type="hidden"]), select, textarea, button').forEach(el => {
+        if (!el.disabled) { el.disabled = true; el.setAttribute('data-solo-lectura', '1'); }
+    });
+    const cancelar = modal.querySelector('.modal-footer .btn-outline');
+    if (activo) {
+        if (!cuerpo.querySelector(':scope > .aviso-solo-lectura')) {
+            const aviso = document.createElement('div');
+            aviso.className = 'aviso-solo-lectura';
+            aviso.innerHTML = '<i class="fas fa-eye" aria-hidden="true"></i> Solo lectura: tu usuario puede consultar este registro, pero no modificarlo.';
+            cuerpo.insertBefore(aviso, cuerpo.firstChild);
+        }
+        modal.classList.add('modal-solo-lectura');
+        bloquear();
+        if (!modal._observadorSoloLectura) {
+            modal._observadorSoloLectura = new MutationObserver(() => {
+                if (modal.classList.contains('modal-solo-lectura')) bloquear();
+            });
+        }
+        modal._observadorSoloLectura.observe(cuerpo, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+        const titulo = modal.querySelector('.modal-title');
+        if (titulo) titulo.textContent = titulo.textContent.replace(/^(Editar|Modificar)\b/i, 'Ver');
+        if (cancelar) { cancelar.dataset.textoOriginal = cancelar.dataset.textoOriginal || cancelar.textContent; cancelar.textContent = 'Cerrar'; }
+    } else if (modal.classList.contains('modal-solo-lectura')) {
+        modal.classList.remove('modal-solo-lectura');
+        if (modal._observadorSoloLectura) modal._observadorSoloLectura.disconnect();
+        cuerpo.querySelectorAll('[data-solo-lectura]').forEach(el => { el.disabled = false; el.removeAttribute('data-solo-lectura'); });
+        if (cancelar && cancelar.dataset.textoOriginal) cancelar.textContent = cancelar.dataset.textoOriginal;
+    }
+}
 
         // Control del tema día/noche
 const themeToggle = document.getElementById('themeToggle');
@@ -309,14 +392,7 @@ function cargarEmpresas() {
             {
                 "data": "IdEmpresa",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="editarEmpresa(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarEmpresa(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('empresas', data, 'editarEmpresa', 'eliminarEmpresa');
                 },
             }
         ],
@@ -372,8 +448,10 @@ function cargarDiagnosticoContratos() {
                 activos.forEach(i => {
                     html += '<tr><td>' + escHtmlContratos(i.Nombre) + '</td><td>' + escHtmlContratos(i.Documento) + '</td><td>' +
                         escHtmlContratos(i.Empresa) + '</td><td>' + escHtmlContratos(i.Contrato) + '</td><td>' +
-                        escHtmlContratos(i.Sugerencia) + '</td><td><button class="btn-outline" style="padding: 5px 10px; font-size: 0.8rem;" onclick="abrirModalEnfermero(' +
-                        i.IdMedico + ')"><i class="fas fa-edit"></i></button></td></tr>';
+                        escHtmlContratos(i.Sugerencia) + '</td><td>' +
+                        // Editar (o Ver en solo lectura) según los permisos de enfermeros; sin "ver enfermeros", nada.
+                        (puedeMaestro('enfermeros', 'ver') ? botonesFilaMaestro('enfermeros', i.IdMedico, 'abrirModalEnfermero', null) : '') +
+                        '</td></tr>';
                 });
                 html += '</tbody></table></div>';
             }
@@ -593,14 +671,7 @@ function cargarPerfiles() {
             {
                 "data": "IdPerfil",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="editarPerfil(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarPerfil(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('perfiles', data, 'editarPerfil', 'eliminarPerfil');
                 },
             }
         ],
@@ -915,17 +986,7 @@ serviciosTable = $('#servicios-table').DataTable({
         {
             "data": "IdServicio",
             "render": function(data, type, row) {
-                return `
-                    <button class="btn-outline" onclick="verServicio(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                        <i class="fas fa-eye"></i>
-                    </button>
-                    <button class="btn-outline" onclick="editarServicio(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    <button class="btn-outline" onclick="eliminarServicio(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                `;
+                return botonesFilaMaestro('servicios', data, 'editarServicio', 'eliminarServicio');
             }
         }
     ],
@@ -1269,18 +1330,8 @@ function editarServicio(id) {
     abrirModalServicio(id);
 }
 
-function verServicio(id) {
-    // Implementar vista detallada si es necesario
-    showThemedAlert({
-        icon: 'info',
-        title: 'Información',
-        text: 'Función de visualización detallada no implementada aún',
-        confirmButtonText: 'Aceptar',
-        customClass: {
-            popup: 'swal2-dark'
-        }
-    });
-}
+// verServicio (botón del ojo que solo decía "no implementada") se quitó el 2026-12-02: quien no puede editar ve el
+// formulario en solo lectura (botonesFilaMaestro).
 
 function eliminarServicio(id) {
     showThemedAlert({
@@ -1469,14 +1520,7 @@ function cargarEnfermeros() {
             {
                 "data": "IdMedico",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="editarEnfermero(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarEnfermero(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('enfermeros', data, 'editarEnfermero', 'eliminarEnfermero');
                 },
             }
         ],
@@ -2104,14 +2148,7 @@ function cargarGeneralidades() {
             {
                 "data": "IdGeneralidades",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="editarGeneralidad(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarGeneralidad(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('generalidades', data, 'editarGeneralidad', 'eliminarGeneralidad');
                 }
             }
         ],
@@ -2417,14 +2454,7 @@ function cargarTiposTurno() {
             {
                 "data": "IdTipoTurno",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="abrirModalTipoTurno(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarTipoTurno(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('tiposturno', data, 'abrirModalTipoTurno', 'eliminarTipoTurno');
                 },
                 "className": "text-center"
             }
@@ -2676,14 +2706,7 @@ function cargarEsquemas() {
             {
                 "data": "IdEsquema",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="abrirModalEsquema(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarEsquema(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('esquemas', data, 'abrirModalEsquema', 'eliminarEsquema');
                 },
                 "className": "text-center"
             }
@@ -3156,14 +3179,7 @@ function cargarExcepciones() {
             {
                 "data": "IdExcepcion",
                 "render": function(data, type, row) {
-                    return `
-                        <button class="btn-outline" onclick="abrirModalExcepciones(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="btn-outline" onclick="eliminarExcepciones(${data})" style="padding: 5px 10px; font-size: 0.8rem;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `;
+                    return botonesFilaMaestro('excepciones', data, 'abrirModalExcepciones', 'eliminarExcepciones');
                 },
                 "className": "text-center"
             }

@@ -123,6 +123,10 @@
             if (!acc.length) return;
             h += '<div class="pe-grupo"><div class="pe-grupo-cab"><b>' + esc(g.etiqueta) + '</b>' +
                 (E.esAdminRol ? '' : '<span><a href="#" data-pe-todo="' + g.grupo + '">Todo</a> · <a href="#" data-pe-nada="' + g.grupo + '">Nada</a></span>') + '</div>';
+            // Maestros: tabla pantalla × Ver / Crear / Editar / Eliminar en vez de una fila por acción.
+            var crud = acc.filter(function (a) { return a.maestro; });
+            if (crud.length) h += tablaCrud(crud, celdaCrudRol);
+            acc = acc.filter(function (a) { return !a.maestro; });
             acc.forEach(function (a) {
                 var on = E.esAdminRol || Object.prototype.hasOwnProperty.call(E.mapa, a.codigo);
                 var alc = E.mapa[a.codigo] || 'todos';
@@ -138,6 +142,60 @@
             h += '</div>';
         });
         cont.innerHTML = h;
+    }
+
+    // ------------------------------------------------------------------ maestros: ver / crear / editar / eliminar
+
+    // Tabla de los maestros (filas) por operación (columnas). celda(codigo, maestro, operacion) pinta cada casilla.
+    function tablaCrud(acciones, celda) {
+        var ops = E.cat.operaciones || [];
+        var porMaestro = {};
+        acciones.forEach(function (a) { porMaestro[a.maestro] = true; });
+        var h = '<p class="pe-nota pe-nota-crud">Ver deja entrar a la pantalla y consultar. Crear, Editar y Eliminar necesitan Ver: sin Ver no aplican.</p>' +
+            '<div class="pe-crud-envoltura"><table class="pe-crud"><thead><tr><th scope="col">Pantalla</th>' +
+            ops.map(function (o) { return '<th scope="col">' + esc(o.etiqueta) + '</th>'; }).join('') + '</tr></thead><tbody>';
+        (E.cat.maestros || []).forEach(function (m) {
+            if (!porMaestro[m.maestro]) return;
+            h += '<tr><th scope="row"><b>' + esc(m.etiqueta) + '</b><small>' + esc(m.descripcion) + '</small></th>';
+            ops.forEach(function (o) { h += '<td>' + celda(m.maestro + '.' + o.op, m, o) + '</td>'; });
+            h += '</tr>';
+        });
+        return h + '</tbody></table></div>';
+    }
+
+    function celdaCrudRol(codigo, m, o) {
+        var on = E.esAdminRol || Object.prototype.hasOwnProperty.call(E.mapa, codigo);
+        return '<label class="pe-crud-chk" title="' + esc(o.etiqueta + ' — ' + m.etiqueta) + '"><input type="checkbox" data-pe-accion="' + esc(codigo) + '"' +
+            (on ? ' checked' : '') + (E.esAdminRol ? ' disabled' : '') + ' aria-label="' + esc(o.etiqueta + ' ' + m.etiqueta) + '"></label>';
+    }
+
+    function celdaCrudUsuario(codigo, m, o) {
+        var delRol = !!E.ud.accionesRol[codigo];
+        var ov = E.ov[codigo];
+        var valor = !ov ? 'heredar' : (ov.efecto === 'denegar' ? 'denegar' : 'todos');
+        return '<select class="form-control pe-crud-sel' + (valor !== 'heredar' ? ' pe-crud-ov' : '') + '" data-pe-ov="' + esc(codigo) + '" aria-label="' + esc(o.etiqueta + ' ' + m.etiqueta) + '">' +
+            '<option value="heredar"' + (valor === 'heredar' ? ' selected' : '') + '>Rol: ' + (delRol ? 'sí' : 'no') + '</option>' +
+            '<option value="todos"' + (valor === 'todos' ? ' selected' : '') + '>Permitir</option>' +
+            '<option value="denegar"' + (valor === 'denegar' ? ' selected' : '') + '>Denegar</option></select>';
+    }
+
+    // [maestro, operación] de un código de maestro (según el catálogo); null si no lo es.
+    function crudDe(codigo) {
+        var a = (E.cat.acciones || []).filter(function (x) { return x.codigo === codigo; })[0];
+        return a && a.maestro ? [a.maestro, a.op] : null;
+    }
+
+    // Casillas del rol: marcar Crear, Editar o Eliminar marca Ver; quitar Ver quita las otras tres.
+    function dependenciasCrudRol(codigo, marcada) {
+        var c = crudDe(codigo);
+        if (!c) return;
+        var poner = function (cod, valor) {
+            if (valor) { if (!E.mapa[cod]) E.mapa[cod] = 'todos'; } else { delete E.mapa[cod]; }
+            var chk = raiz().querySelector('[data-pe-accion="' + cod + '"]');
+            if (chk) chk.checked = valor;
+        };
+        if (marcada && c[1] !== 'ver') poner(c[0] + '.ver', true);
+        if (!marcada && c[1] === 'ver') ['crear', 'editar', 'eliminar'].forEach(function (op) { poner(c[0] + '.' + op, false); });
     }
 
     function marcarSucioRol() {
@@ -261,7 +319,12 @@
         E.cat.grupos.forEach(function (g) {
             var acc = E.cat.acciones.filter(function (a) { return a.grupo === g.grupo; });
             if (!acc.length) return;
-            h += '<div class="pe-grupo"><div class="pe-grupo-cab"><b>' + esc(g.etiqueta) + '</b><span class="pe-cab-cols"><span>Por su rol</span><span>Excepción</span></span></div>';
+            var crudU = acc.filter(function (a) { return a.maestro; });
+            acc = acc.filter(function (a) { return !a.maestro; });
+            h += '<div class="pe-grupo"><div class="pe-grupo-cab"><b>' + esc(g.etiqueta) + '</b>' +
+                (acc.length ? '<span class="pe-cab-cols"><span>Por su rol</span><span>Excepción</span></span>' : '') + '</div>';
+            // Maestros: cada casilla dice lo que da el rol ("Rol: sí/no") y permite una excepción (Permitir o Denegar).
+            if (crudU.length) h += tablaCrud(crudU, celdaCrudUsuario);
             acc.forEach(function (a) {
                 var delRol = E.ud.accionesRol[a.codigo];
                 var ov = E.ov[a.codigo];
@@ -393,6 +456,7 @@
                 var sel2 = raiz().querySelector('[data-pe-alc="' + acc + '"]');
                 if (sel2) sel2.disabled = true;
             }
+            dependenciasCrudRol(acc, el.checked);
             marcarSucioRol();
             return;
         }
@@ -407,6 +471,7 @@
             if (el.value === 'heredar') delete E.ov[ov];
             else if (el.value === 'denegar') E.ov[ov] = { efecto: 'denegar', alcance: 'todos' };
             else E.ov[ov] = { efecto: 'permitir', alcance: el.value };
+            if (el.classList.contains('pe-crud-sel')) el.classList.toggle('pe-crud-ov', el.value !== 'heredar');
             marcarSucioUsuario();
         }
     }

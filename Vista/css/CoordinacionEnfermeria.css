@@ -1201,3 +1201,22 @@ table.dataTable.row-border tbody th, table.dataTable.row-border tbody td, table.
     #enfermeros-content .enf-filtros .form-group { flex: 1 1 calc(50% - 14px); min-width: 0; }
     #enfermeros-content .enf-filtros-fin { width: 100%; justify-content: space-between; }
 }
+
+/* Formulario de un maestro en solo lectura (el usuario tiene "Ver" pero no "Editar"; ver modalSoloLectura en
+   CoordinacionEnfermeria.js): aviso arriba, campos deshabilitados y sin botón Guardar. */
+.modal .aviso-solo-lectura {
+    display: flex;
+    grid-column: 1 / -1; /* ocupa todo el ancho en los formularios de dos columnas */
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.35);
+}
+.modal .aviso-solo-lectura .fas { color: #2563eb; }
+.modal:not(.modal-solo-lectura) .aviso-solo-lectura { display: none; }
+.modal.modal-solo-lectura .modal-footer .btn-primary { display: none; }

@@ -7,6 +7,10 @@ $conexion = $objetoConexion->conectar();
 include_once("../Modelo/TipoTurno.php");
 
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+// Crear, modificar o eliminar los tipos de turno exige ese permiso (Roles y permisos > Maestros; 2026-12-02, antes no pedía
+// ni sesión). Consultar sigue abierto: lo usan otras pantallas (asignación de turnos, bitácora, nómina).
+require_once("../Modelo/Permisos.php");
+Permisos::exigirOperacionMaestro('tiposturno', $option);
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdTipoTurno = $_POST["IdTipoTurno"];
     $Codigo = $_POST["Codigo"];

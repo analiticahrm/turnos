@@ -25,13 +25,10 @@
         echo '<script>location.replace("../Vista/Login.php?mensaje=incorrecto");</script>';
         exit;
     }
-    // Enfermeros y auxiliares no entran al index (inicio): van a su portal. Se reconocen por el nombre del rol, por su
-    // codigo (ENFERMERO / AUXILIAR, aunque el rol se renombre) o porque solo tienen acciones del portal (misma regla del login).
-    // Al inicio solo llegan, desde la consola de coordinacion, administradores y coordinadores (logo del menu).
+    // Quien entra al portal de enfermeria (roles Enfermero / Auxiliar o con "Entrar al portal") solo llega a la vista de
+    // medicos con el permiso "Ir a la vista de medicos"; sin el, va a su portal (Permisos::puedeVistaMedicos).
     include_once("../Modelo/Permisos.php");
-    if (in_array($_SESSION['TipoRol'] ?? '', ['Enfermero', 'Auxiliar'], true)
-        || in_array(Permisos::codigoRol(), ['ENFERMERO', 'AUXILIAR'], true)
-        || Permisos::esSoloPortal()) {
+    if (!Permisos::puedeVistaMedicos()) {
         header("location:../Vista/PortalEnfermeria.php");
         echo '<script>location.replace("../Vista/PortalEnfermeria.php");</script>';
         exit;
@@ -142,6 +139,12 @@
                     if (Permisos::tieneAccesoConsola()) {
                     ?>
                     <li><a href="../Vista/CoordinacionEnfermeria.php">Coordinación de enfermería</a></li>
+                    <?php
+                    }
+                    // De vuelta al portal de enfermería para quien también entra a él.
+                    if (!Permisos::esAdmin() && Permisos::tiene('portal.acceder')) {
+                    ?>
+                    <li><a href="../Vista/PortalEnfermeria.php">Mi portal de enfermería</a></li>
                     <?php
                     }
                     ?>

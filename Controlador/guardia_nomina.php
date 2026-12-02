@@ -12,7 +12,7 @@ function guardiaDenegar($mensaje) {
 // Personal y nómina de TODOS los servicios: quien puede ver nómina o gestionar enfermeros (Administrador,
 // Coordinador de toda enfermería, Talento Humano, Nómina, Subgerencia). Un coordinador de servicio NO entra aquí.
 function exigirRolCoordinacionONomina() {
-    Permisos::exigirAlguna(['nomina.ver', 'enfermeros.gestionar'], true,
+    Permisos::exigirAlguna(['nomina.ver', 'enfermeros.ver'], true,
         'No tienes permiso para esta acción. Inicia sesión con un usuario de coordinación de enfermería o nómina.');
 }
 

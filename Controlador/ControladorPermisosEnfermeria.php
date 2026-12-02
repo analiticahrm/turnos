@@ -72,10 +72,17 @@ try {
         case 'Catalogo':
             $acciones = [];
             foreach (PermisosCatalogo::acciones() as $codigo => $a) {
-                $acciones[] = ['codigo' => $codigo, 'grupo' => $a[0], 'etiqueta' => $a[1], 'descripcion' => $a[2], 'servicio' => $a[3]];
+                $fila = ['codigo' => $codigo, 'grupo' => $a[0], 'etiqueta' => $a[1], 'descripcion' => $a[2], 'servicio' => $a[3]];
+                $crud = PermisosCatalogo::crudDe($codigo);
+                if ($crud) { $fila['maestro'] = $crud[0]; $fila['op'] = $crud[1]; } // se pinta como tabla Ver/Crear/Editar/Eliminar
+                $acciones[] = $fila;
             }
             $grupos = [];
             foreach (PermisosCatalogo::grupos() as $k => $et) { $grupos[] = ['grupo' => $k, 'etiqueta' => $et]; }
+            $maestros = [];
+            foreach (PermisosCatalogo::maestros() as $k => $m) { $maestros[] = ['maestro' => $k, 'etiqueta' => $m[0], 'descripcion' => $m[1]]; }
+            $operaciones = [];
+            foreach (PermisosCatalogo::operaciones() as $k => $o) { $operaciones[] = ['op' => $k, 'etiqueta' => $o[0]]; }
             try {
                 $roles = $conexion->query("SELECT r.IdRol, r.TipoRol, r.CodigoRol, r.EsSistema, r.EstadoRol,
                         (SELECT COUNT(*) FROM usuario u WHERE u.IdRolUsuario = r.IdRol) AS Usuarios
@@ -89,7 +96,8 @@ try {
             $empresas = $conexion->query("SELECT IdEmpresa, NombreEmpresa, IdEstado FROM empresa ORDER BY NombreEmpresa")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($empresas as &$em) { $em['NombreEmpresa'] = html_entity_decode((string)$em['NombreEmpresa'], ENT_QUOTES, 'UTF-8'); }
             unset($em);
-            responder(['success' => true, 'grupos' => $grupos, 'acciones' => $acciones, 'roles' => $roles, 'servicios' => $servicios,
+            responder(['success' => true, 'grupos' => $grupos, 'acciones' => $acciones, 'maestros' => $maestros,
+                'operaciones' => $operaciones, 'roles' => $roles, 'servicios' => $servicios,
                 'empresas' => $empresas, 'alcanceEmpresas' => Permisos::tablaEmpresasLista($conexion),
                 'yo' => ['IdUsuario' => $idActor, 'IdRol' => (int)($_SESSION['IdRolUsuario'] ?? 0)]]);
             break;
@@ -106,7 +114,10 @@ try {
             $a->bindValue(':r', $idRol, PDO::PARAM_INT);
             $a->execute();
             $mapa = [];
-            foreach ($a->fetchAll(PDO::FETCH_ASSOC) as $x) { $mapa[$x['CodigoAccion']] = $x['Alcance']; }
+            // Un "<maestro>.gestionar" viejo se muestra como sus cuatro operaciones; al guardar quedan así en la base.
+            foreach ($a->fetchAll(PDO::FETCH_ASSOC) as $x) {
+                foreach (PermisosCatalogo::expandirLegado($x['CodigoAccion']) as $c) { $mapa[$c] = $x['Alcance']; }
+            }
             responder(['success' => true, 'rol' => $rol, 'esAdmin' => ($rol['CodigoRol'] === 'ADMIN'), 'acciones' => (object)$mapa]);
             break;
 
@@ -114,7 +125,8 @@ try {
             exigirPost();
             exigirTablasPermisos($conexion);
             $idRol = (int)($_POST['IdRol'] ?? 0);
-            $nuevas = acciones_validas($_POST['Acciones'] ?? '');
+            // Crear, editar o eliminar en un maestro sin "ver" no tendría efecto: no se guarda.
+            $nuevas = PermisosCatalogo::quitarEscriturasSinVer(acciones_validas($_POST['Acciones'] ?? ''));
             $st = $conexion->prepare("SELECT IdRol, TipoRol, CodigoRol FROM rol WHERE IdRol = :r");
             $st->bindValue(':r', $idRol, PDO::PARAM_INT);
             $st->execute();
@@ -197,12 +209,18 @@ try {
             $ar->bindValue(':r', (int)$usuario['IdRolUsuario'], PDO::PARAM_INT);
             $ar->execute();
             $delRol = [];
-            foreach ($ar->fetchAll(PDO::FETCH_ASSOC) as $x) { $delRol[$x['CodigoAccion']] = $x['Alcance']; }
+            foreach ($ar->fetchAll(PDO::FETCH_ASSOC) as $x) {
+                foreach (PermisosCatalogo::expandirLegado($x['CodigoAccion']) as $c) { $delRol[$c] = $x['Alcance']; }
+            }
             $ov = $conexion->prepare("SELECT CodigoAccion, Efecto, Alcance FROM usuario_accion WHERE IdUsuario = :u");
             $ov->bindValue(':u', $idUsuario, PDO::PARAM_INT);
             $ov->execute();
             $overrides = [];
-            foreach ($ov->fetchAll(PDO::FETCH_ASSOC) as $x) { $overrides[$x['CodigoAccion']] = ['efecto' => $x['Efecto'], 'alcance' => $x['Alcance']]; }
+            foreach ($ov->fetchAll(PDO::FETCH_ASSOC) as $x) {
+                foreach (PermisosCatalogo::expandirLegado($x['CodigoAccion']) as $c) {
+                    $overrides[$c] = ['efecto' => $x['Efecto'], 'alcance' => $x['Alcance']];
+                }
+            }
             $sv = $conexion->prepare("SELECT IdServicio FROM usuario_servicio WHERE IdUsuario = :u");
             $sv->bindValue(':u', $idUsuario, PDO::PARAM_INT);
             $sv->execute();

@@ -58,7 +58,8 @@ $IdPerfil  = htmlspecialchars($IdPerfil);
 $IdServicio  = htmlspecialchars($IdServicio);
 
 // Crear, editar y eliminar personas (2026-12-01; antes no pedían ni sesión). Lo usan la consola de enfermería y el
-// módulo de médicos (Asignar.js). Personal de enfermería (especialidad 149): exige "Gestionar enfermeros". Médicos:
+// módulo de médicos (Asignar.js). Personal de enfermería (especialidad 149): exige crear, editar o eliminar enfermeros
+// según la acción (antes un solo "Gestionar enfermeros"). Médicos:
 // basta una sesión que no sea de enfermero o auxiliar. Un usuario limitado por empresa solo toca personas de sus
 // empresas y no puede pasarlas a otra; se valida la empresa ya resuelta por la regla de contratos (un contrato
 // Planta siempre va a la empresa de planta, diga lo que diga el formulario).
@@ -76,7 +77,7 @@ if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
     }
     $esEnfermeria = (int)($_POST['IdEspecialidadMedico'] ?? 0) === 149 || $especialidadActual === 149;
     if ($esEnfermeria) {
-        Permisos::exigirGlobal('enfermeros.gestionar', 'No tienes permiso para gestionar el personal de enfermería.');
+        Permisos::exigirOperacionMaestro('enfermeros', $option);
     }
     if (Permisos::limitadoPorEmpresa()) {
         if ($option != 'Ingresar') {

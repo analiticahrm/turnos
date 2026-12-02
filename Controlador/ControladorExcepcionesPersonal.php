@@ -11,12 +11,12 @@ $option = $_GET["Accion"] ?? '';
 
 // Las excepciones guardan motivos del personal (salud, estudio...). Hasta 2026-12-01 este endpoint no pedía sesión.
 // Leer: quien gestiona excepciones o personal, o ve turnos (coordinadores; también capturar_fuentes.py del optimizador
-// con la cookie de un coordinador). Cambiar: "Gestionar excepciones". Un usuario limitado por empresa solo ve y
-// cambia las de personas de sus empresas.
+// con la cookie de un coordinador). Crear, modificar o eliminar: su permiso de excepciones (2026-12-02; antes un solo
+// "Gestionar excepciones"). Un usuario limitado por empresa solo ve y cambia las de personas de sus empresas.
 if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
-    Permisos::exigirGlobal('excepciones.gestionar', 'No tienes permiso para gestionar las excepciones del personal.');
+    Permisos::exigirOperacionMaestro('excepciones', $option);
 } else {
-    Permisos::exigirAlguna(['excepciones.gestionar', 'enfermeros.gestionar', 'turnos.ver'], false,
+    Permisos::exigirAlguna(['excepciones.ver', 'enfermeros.ver', 'turnos.ver'], false,
         'No tienes permiso para consultar las excepciones del personal.');
 }
 if (Permisos::limitadoPorEmpresa()) {

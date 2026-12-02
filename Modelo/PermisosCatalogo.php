@@ -28,6 +28,7 @@ class PermisosCatalogo {
             'portal.acceder'          => ['portal', 'Entrar al portal', 'Ver su calendario, sus turnos y su sueldo estimado.', false],
             'cambios.solicitar'       => ['portal', 'Solicitar cambios de turno', 'Pedir a un compañero del servicio intercambiar un turno.', false],
             'cambios.responder'       => ['portal', 'Responder cambios de turno', 'Aceptar o rechazar las solicitudes que le envían sus compañeros.', false],
+            'medicos.acceder'         => ['portal', 'Ir a la vista de médicos', 'Para quien entra al portal (Enfermero, Auxiliar o con «Entrar al portal»): con este permiso también puede abrir la vista de médicos; sin él se queda en el portal. A los demás no les cambia nada.', false],
 
             'informes.diario'         => ['informes', 'Ver el informe diario', 'Consultar las agendas médicas de un día, por especialidad.', false],
             'informes.mensual'        => ['informes', 'Ver el informe mensual', 'Consultar las agendas médicas de un mes completo, con filtros y exportación.', false],
@@ -51,14 +52,7 @@ class PermisosCatalogo {
 
             'bitacora.ver'            => ['auditoria', 'Ver la bitácora', 'Consultar la traza de cambios y reemplazos de turnos.', true],
 
-            'enfermeros.gestionar'    => ['maestros', 'Gestionar enfermeros', 'Lista de enfermeros, datos personales y servicios.', false],
-            'servicios.gestionar'     => ['maestros', 'Gestionar servicios', 'Áreas de servicio y asignaciones.', false],
-            'perfiles.gestionar'      => ['maestros', 'Gestionar perfiles', 'Perfiles de enfermería.', false],
-            'empresas.gestionar'      => ['maestros', 'Gestionar empresas', 'Empresas y contratos.', false],
-            'tiposturno.gestionar'    => ['maestros', 'Gestionar tipos de turno', 'Catálogo de tipos de turno.', false],
-            'generalidades.gestionar' => ['maestros', 'Gestionar generalidades', 'Reglas generales de generación de turnos.', false],
-            'excepciones.gestionar'   => ['maestros', 'Gestionar excepciones', 'Excepciones del personal (salud, estudio, etc.).', false],
-            'esquemas.gestionar'      => ['maestros', 'Gestionar esquemas', 'Esquemas de turnos.', false],
+        ] + self::accionesMaestros() + [
 
             'nomina.ver'              => ['nomina', 'Ver nómina', 'Consultar la nómina de recargos y los datos del personal.', false],
             'nomina.calcular'         => ['nomina', 'Calcular nómina', 'Calcular la liquidación de un período.', false],
@@ -73,6 +67,87 @@ class PermisosCatalogo {
             'permisos.administrar'    => ['admin', 'Administrar roles y permisos', 'Editar la matriz de permisos, las excepciones por usuario y los servicios de los coordinadores.', false],
             'parametros.enfermeria'   => ['admin', 'Parámetros de enfermería', 'Cupo de cambios, correos y catálogo de motivos.', false],
         ];
+    }
+
+    // Maestros de enfermería con permiso por operación (pedido del usuario, 2026-12-02: poder dar "ver" sin "editar" ni
+    // "eliminar"). Hasta entonces cada uno tenía un solo permiso "<maestro>.gestionar" que daba todo junto; las filas
+    // viejas de la base se leen como las cuatro operaciones (expandirLegado) y la migración 2026-12-02 las convierte.
+    // clave => [etiqueta, qué abarca, palabra para los mensajes]
+    public static function maestros() {
+        return [
+            'enfermeros'    => ['Enfermeros', 'Lista de enfermeros: datos personales, contrato, empresa, perfil y servicios.', 'personal de enfermería'],
+            'perfiles'      => ['Perfiles', 'Perfiles de enfermería.', 'perfiles'],
+            'excepciones'   => ['Excepciones', 'Excepciones del personal (salud, estudio, etc.).', 'excepciones del personal'],
+            'servicios'     => ['Áreas de servicio', 'Servicios y los perfiles que necesita cada uno.', 'servicios'],
+            'generalidades' => ['Generalidades', 'Reglas generales de generación de turnos por empresa.', 'reglas de generación'],
+            'tiposturno'    => ['Tipos de turno', 'Catálogo de tipos de turno.', 'tipos de turno'],
+            'esquemas'      => ['Esquemas', 'Esquemas de turnos.', 'esquemas de turnos'],
+            'empresas'      => ['Empresas', 'Empresas y contratos.', 'empresas'],
+        ];
+    }
+
+    // operación => [etiqueta, verbo para los mensajes]. Crear, editar y eliminar solo valen junto con ver.
+    public static function operaciones() {
+        return [
+            'ver'      => ['Ver', 'ver'],
+            'crear'    => ['Crear', 'crear'],
+            'editar'   => ['Editar', 'modificar'],
+            'eliminar' => ['Eliminar', 'eliminar'],
+        ];
+    }
+
+    private static function accionesMaestros() {
+        $desc = [
+            'ver'      => 'Entrar a la pantalla y consultar, sin cambiar nada.',
+            'crear'    => 'Agregar registros nuevos.',
+            'editar'   => 'Cambiar los registros existentes.',
+            'eliminar' => 'Borrar registros.',
+        ];
+        $r = [];
+        foreach (self::maestros() as $m => $info) {
+            foreach (self::operaciones() as $op => $o) {
+                $r["$m.$op"] = ['maestros', $o[0] . ' ' . mb_strtolower($info[0]), $info[0] . ': ' . mb_strtolower($desc[$op]), false];
+            }
+        }
+        return $r;
+    }
+
+    // Los cuatro códigos de un maestro (o de todos con null).
+    public static function codigosMaestro($maestro = null) {
+        $r = [];
+        foreach (self::maestros() as $m => $_) {
+            if ($maestro !== null && $m !== $maestro) continue;
+            foreach (self::operaciones() as $op => $_o) { $r[] = "$m.$op"; }
+        }
+        return $r;
+    }
+
+    // [maestro, operación] de un código de maestro; null si no lo es.
+    public static function crudDe($codigo) {
+        $partes = explode('.', (string)$codigo, 2);
+        if (count($partes) === 2 && isset(self::maestros()[$partes[0]]) && isset(self::operaciones()[$partes[1]])) {
+            return $partes;
+        }
+        return null;
+    }
+
+    // Un código guardado en la base -> códigos actuales: "<maestro>.gestionar" (permiso viejo) son las cuatro operaciones.
+    public static function expandirLegado($codigo) {
+        $partes = explode('.', (string)$codigo, 2);
+        if (count($partes) === 2 && $partes[1] === 'gestionar' && isset(self::maestros()[$partes[0]])) {
+            return self::codigosMaestro($partes[0]);
+        }
+        return [(string)$codigo];
+    }
+
+    // Crear, editar y eliminar de un maestro necesitan "ver" (sin ver no se entra a la pantalla): se quitan si falta.
+    public static function quitarEscriturasSinVer(array $acciones) {
+        foreach (self::maestros() as $m => $_) {
+            if (!isset($acciones["$m.ver"])) {
+                unset($acciones["$m.crear"], $acciones["$m.editar"], $acciones["$m.eliminar"]);
+            }
+        }
+        return $acciones;
     }
 
     // codigo del rol => etiqueta (roles base del sistema; el resto de roles son personalizados)
@@ -97,26 +172,25 @@ class PermisosCatalogo {
             foreach ($codigos as $c) { $r[$c] = $alcance; }
             return $r;
         };
-        $maestros = ['enfermeros.gestionar', 'servicios.gestionar', 'perfiles.gestionar', 'empresas.gestionar',
-            'tiposturno.gestionar', 'generalidades.gestionar', 'excepciones.gestionar', 'esquemas.gestionar'];
+        $maestros = self::codigosMaestro(); // ver, crear, editar y eliminar de todos los maestros
         return [
             'COORD_ENFERMERIA' => $todas(array_merge(
                 ['turnos.ver', 'turnos.editar', 'turnos.generar', 'turnos.novedad', 'turnos.novedad_revertir',
                  'cuadro.confirmar', 'cuadro.reabrir',
                  'cambios.bandeja', 'cambios.resolver', 'cambios.revertir', 'cambios.cupo_otorgar', 'cambios.notificar',
-                 'bitacora.ver'],
+                 'bitacora.ver', 'medicos.acceder'],
                 $maestros,
                 ['nomina.ver', 'nomina.calcular', 'nomina.guardar', 'nomina.anular', 'nomina.novedades', 'parametros.enfermeria'])),
             'TALENTO_HUMANO' => $todas(array_merge(
-                ['turnos.ver', 'turnos.editar', 'turnos.generar', 'turnos.novedad', 'bitacora.ver'],
+                ['turnos.ver', 'turnos.editar', 'turnos.generar', 'turnos.novedad', 'bitacora.ver', 'medicos.acceder'],
                 $maestros,
                 ['nomina.ver', 'nomina.calcular', 'nomina.guardar', 'nomina.novedades', 'nomina.parametrizar', 'nomina.revisar',
                  'nomina.devolver', 'nomina.anular', 'parametros.enfermeria'])),
-            'NOMINA'      => $todas(['nomina.ver', 'nomina.calcular', 'nomina.guardar', 'nomina.anular', 'nomina.novedades']),
-            'SUBGERENCIA' => $todas(['nomina.ver', 'nomina.aprobar', 'nomina.devolver']),
+            'NOMINA'      => $todas(['nomina.ver', 'nomina.calcular', 'nomina.guardar', 'nomina.anular', 'nomina.novedades', 'medicos.acceder']),
+            'SUBGERENCIA' => $todas(['nomina.ver', 'nomina.aprobar', 'nomina.devolver', 'medicos.acceder']),
             'COORD_SERVICIO' => $todas(
                 ['turnos.ver', 'turnos.editar', 'turnos.generar', 'turnos.novedad', 'turnos.novedad_revertir', 'cuadro.confirmar',
-                 'cambios.bandeja', 'cambios.resolver', 'cambios.revertir', 'cambios.notificar', 'bitacora.ver'],
+                 'cambios.bandeja', 'cambios.resolver', 'cambios.revertir', 'cambios.notificar', 'bitacora.ver', 'medicos.acceder'],
                 'servicios'),
             'ENFERMERO' => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
             'AUXILIAR'  => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
@@ -128,14 +202,16 @@ class PermisosCatalogo {
     // completo; confirmar o reabrir un cuadro y resolver cambios tocan a todo su personal), o cambian catálogos comunes a
     // todas las empresas. Editar turnos y registrar o deshacer novedades sí las conserva, pero el servidor las limita a
     // turnos de su personal (y la cobertura, a su personal salvo turnos.cubrir_otras_empresas).
+    // Los catálogos comunes (servicios, perfiles, tipos de turno, esquemas) se quitan completos, también "ver", como cuando
+    // eran un solo permiso "gestionar".
     public static function accionesSinLimiteEmpresa() {
-        return [
+        return array_merge([
             'turnos.generar',
             'cuadro.confirmar', 'cuadro.reabrir',
             'cambios.resolver', 'cambios.revertir', 'cambios.cupo_otorgar',
-            'servicios.gestionar', 'perfiles.gestionar', 'tiposturno.gestionar', 'esquemas.gestionar',
             'parametros.enfermeria',
-        ];
+        ], self::codigosMaestro('servicios'), self::codigosMaestro('perfiles'), self::codigosMaestro('tiposturno'),
+            self::codigosMaestro('esquemas'));
     }
 
     public static function existe($codigo) {
@@ -154,8 +230,9 @@ class PermisosCatalogo {
     }
 
     // Acciones de solo consulta que puede tener cualquier rol (también los de médicos): no convierten a nadie en
-    // usuario del portal ni le dan acceso a la consola de coordinación.
+    // usuario del portal ni le dan acceso a la consola de coordinación. "Ir a la vista de médicos" va aquí por lo mismo:
+    // la tienen casi todos los roles (migración 2026-12-02) y solo pesa para quien entra al portal.
     public static function accionesConsulta() {
-        return ['informes.diario', 'informes.mensual'];
+        return ['informes.diario', 'informes.mensual', 'medicos.acceder'];
     }
 }

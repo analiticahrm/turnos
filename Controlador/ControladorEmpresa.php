@@ -6,6 +6,9 @@ $conexion = $objetoConexion->conectar();
 include_once("../Modelo/Empresa.php");
 require_once("../Modelo/Permisos.php");
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+// Crear, modificar o eliminar las empresas exige ese permiso (Roles y permisos > Maestros; 2026-12-02, antes no pedía
+// ni sesión). Consultar sigue abierto: lo usan otras pantallas (asignación de turnos, bitácora, nómina).
+Permisos::exigirOperacionMaestro('empresas', $option);
 
 // Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): solo ve y edita sus empresas y no crea
 // empresas nuevas. Sin sesión o sin límite, todo sigue como antes.

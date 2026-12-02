@@ -9,12 +9,10 @@ require_once("../Modelo/Permisos.php");
 
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
 
-// Reglas de generación por empresa. Cambiarlas exige "Gestionar generalidades" (antes no pedía ni sesión). Leer
-// sigue abierto (lo usa capturar_fuentes.py del optimizador), pero un usuario limitado por empresa solo ve y cambia
-// las de sus empresas.
-if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
-    Permisos::exigirGlobal('generalidades.gestionar', 'No tienes permiso para cambiar las reglas de generación.');
-}
+// Reglas de generación por empresa. Crear, modificar o eliminar exige su permiso de generalidades (2026-12-02; antes un
+// solo "Gestionar generalidades", y antes de eso ni sesión). Leer sigue abierto (lo usa capturar_fuentes.py del
+// optimizador), pero un usuario limitado por empresa solo ve y cambia las de sus empresas.
+Permisos::exigirOperacionMaestro('generalidades', $option);
 if (Permisos::limitadoPorEmpresa()) {
     $idGenGuardia = (int)($_POST['IdGeneralidades'] ?? ($_GET['IdGeneralidades'] ?? 0));
     if ($idGenGuardia > 0 && in_array($option, ['Actualizar', 'Eliminar', 'ListarPorId', 'ListarPorIdGet'], true)) {

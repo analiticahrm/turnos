@@ -7,6 +7,10 @@ $conexion = $objetoConexion->conectar();
 include_once("../Modelo/EsquemaTurno.php");
 
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+// Crear, modificar o eliminar los esquemas exige ese permiso (Roles y permisos > Maestros; 2026-12-02, antes no pedía
+// ni sesión). Consultar sigue abierto: lo usan otras pantallas (asignación de turnos, bitácora, nómina).
+require_once("../Modelo/Permisos.php");
+Permisos::exigirOperacionMaestro('esquemas', $option);
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdEsquema = $_POST["IdEsquema"];
     $Nombre = $_POST["Nombre"];

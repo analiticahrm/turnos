@@ -18,16 +18,16 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
-    <link rel="stylesheet" href="css/CoordinacionEnfermeria.css?v=10">
+    <link rel="stylesheet" href="css/CoordinacionEnfermeria.css?v=12">
     <link rel="stylesheet" href="css/AsignacionTurnos.css?v=15">
     <link rel="stylesheet" href="css/MenuLateral.css?v=1">
-    <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=2">
+    <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=5">
     <link rel="stylesheet" href="css/NominaRecargos.css?v=4">
     <link rel="stylesheet" href="css/CuadroTurnos.css?v=2">
     <link rel="stylesheet" href="css/NovedadesTurno.css?v=2">
     <link rel="stylesheet" href="css/BitacoraTurnos.css?v=1">
     <link rel="stylesheet" href="css/CampanaEnfermeria.css?v=2">
-    <link rel="stylesheet" href="css/CambiosTurno.css?v=5">
+    <link rel="stylesheet" href="css/CambiosTurno.css?v=8">
 </head>
 <body>
     <?php
@@ -51,14 +51,22 @@
     $puedeTurnos   = Permisos::tiene('turnos.ver');
     $puedeNomina   = Permisos::tiene('nomina.ver');
     $puedePermisos = Permisos::tiene('permisos.administrar');
-    $puedeLista       = Permisos::tiene('enfermeros.gestionar');
-    $puedePerfiles    = Permisos::tiene('perfiles.gestionar');
-    $puedeExcepciones = Permisos::tiene('excepciones.gestionar');
-    $puedeServicios   = Permisos::tiene('servicios.gestionar');
-    $puedeGeneralidades = Permisos::tiene('generalidades.gestionar');
-    $puedeTiposTurno  = Permisos::tiene('tiposturno.gestionar');
-    $puedeEsquemas    = Permisos::tiene('esquemas.gestionar');
-    $puedeEmpresas    = Permisos::tiene('empresas.gestionar');
+    // Maestros: ver, crear, editar y eliminar por separado (Roles y permisos > Maestros de enfermería). "Ver" muestra
+    // la sección; los botones Nuevo / Editar / Eliminar dependen de las otras tres (y el servidor las vuelve a validar).
+    $permMaestros = [];
+    foreach (PermisosCatalogo::maestros() as $claveMaestro => $_m) {
+        foreach (PermisosCatalogo::operaciones() as $op => $_o) {
+            $permMaestros[$claveMaestro][$op] = Permisos::tiene("$claveMaestro.$op");
+        }
+    }
+    $puedeLista       = $permMaestros['enfermeros']['ver'];
+    $puedePerfiles    = $permMaestros['perfiles']['ver'];
+    $puedeExcepciones = $permMaestros['excepciones']['ver'];
+    $puedeServicios   = $permMaestros['servicios']['ver'];
+    $puedeGeneralidades = $permMaestros['generalidades']['ver'];
+    $puedeTiposTurno  = $permMaestros['tiposturno']['ver'];
+    $puedeEsquemas    = $permMaestros['esquemas']['ver'];
+    $puedeEmpresas    = $permMaestros['empresas']['ver'];
     $puedeMaestros = $puedeLista || $puedePerfiles || $puedeExcepciones || $puedeServicios || $puedeGeneralidades
         || $puedeTiposTurno || $puedeEsquemas || $puedeEmpresas;
     // Un usuario que solo tiene nomina (Nomina, Subgerencia) ve unicamente la seccion de Nomina de Recargos;
@@ -74,9 +82,9 @@
     $puedeSeccionPermisos = $puedePermisos || $puedeParametros;
     $DocumentoUsuario = $_SESSION['DocumentoUsuario'] ?? '';
     $IdUsuario = $_SESSION['IdUsuario'] ?? '';
-    // El logo del menu lleva al inicio (index.php) solo a administradores y coordinadores. Enfermeros y auxiliares
-    // no entran al index (index.php los manda a su portal), asi que para ellos el logo no es un enlace.
-    $puedeIrInicio = !in_array($tipoRol, ['Enfermero', 'Auxiliar'], true)
+    // El logo del menu lleva al inicio (index.php) solo a administradores y coordinadores, y solo si pueden abrir la
+    // vista de medicos (quien entra al portal necesita "Ir a la vista de medicos"); si no, el logo no es un enlace.
+    $puedeIrInicio = Permisos::puedeVistaMedicos()
         && (Permisos::esAdmin() || in_array(Permisos::codigoRol(), ['COORD_ENFERMERIA', 'COORD_SERVICIO'], true));
 
     include_once("../Modelo/conexionPDO.php");
@@ -231,6 +239,8 @@
                     <span class="user-name"><?php echo htmlspecialchars($_SESSION['NombreUsuario'] ?? ''); ?></span>
                     <span class="user-role"><?php echo htmlspecialchars($tipoRol); ?></span>
                 </div>
+                <!-- Cerrar sesión: quien solo entra a la consola no tiene otra salida (sin portal ni vista de médicos) -->
+                <a class="btn-salir-sesion" href="../Modelo/CerrarSesion.php" title="Cerrar sesión" aria-label="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> <span>Salir</span></a>
             </div>
         </div>
 
@@ -303,7 +313,7 @@
                 <div class="section-header">
                     <div class="section-title">Áreas de Servicio</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalServicio()"><i class="fas fa-plus"></i> Nuevo Servicio</button>
+                        <?php if ($permMaestros['servicios']['crear']): ?><button onclick="abrirModalServicio()"><i class="fas fa-plus"></i> Nuevo Servicio</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -334,7 +344,7 @@
                 <div class="section-header">
                     <div class="section-title">Esquemas de Turnos</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalEsquema()"><i class="fas fa-plus"></i> Nuevo Esquema</button>
+                        <?php if ($permMaestros['esquemas']['crear']): ?><button onclick="abrirModalEsquema()"><i class="fas fa-plus"></i> Nuevo Esquema</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -362,7 +372,7 @@
                 <div class="section-header">
                     <div class="section-title">Tipos de Turno</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalTipoTurno()"><i class="fas fa-plus"></i> Nuevo Tipo</button>
+                        <?php if ($permMaestros['tiposturno']['crear']): ?><button onclick="abrirModalTipoTurno()"><i class="fas fa-plus"></i> Nuevo Tipo</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -390,7 +400,7 @@
                 <div class="section-header">
                     <div class="section-title">Gestión de Empresas</div>
                     <div class="action-buttons">
-                        <?php if (!Permisos::limitadoPorEmpresa()): /* limitado por empresa: no crea empresas (el servidor lo niega) */ ?>
+                        <?php if ($permMaestros['empresas']['crear'] && !Permisos::limitadoPorEmpresa()): /* sin permiso de crear, o limitado por empresa: no crea empresas (el servidor lo niega) */ ?>
                         <button onclick="abrirModalEmpresa()"><i class="fas fa-plus"></i> Nueva Empresa</button>
                         <?php endif; ?>
                     </div>
@@ -431,7 +441,7 @@
                 <div class="section-header">
                     <div class="section-title">Gestión de Perfiles</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalPerfil()"><i class="fas fa-plus"></i> Nuevo Perfil</button>
+                        <?php if ($permMaestros['perfiles']['crear']): ?><button onclick="abrirModalPerfil()"><i class="fas fa-plus"></i> Nuevo Perfil</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -458,7 +468,7 @@
                 <div class="section-header">
                     <div class="section-title">Gestión de Enfermeros</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalEnfermero()"><i class="fas fa-plus"></i> Nuevo Enfermero</button>
+                        <?php if ($permMaestros['enfermeros']['crear']): ?><button onclick="abrirModalEnfermero()"><i class="fas fa-plus"></i> Nuevo Enfermero</button><?php endif; ?>
                     </div>
                 </div>
                 <!-- Filtros de la lista (js/CoordinacionEnfermeria.js: filtrosEnfermeros*). Se suman al buscador de la tabla. -->
@@ -529,7 +539,7 @@
                 <div class="section-header">
                     <div class="section-title">Gestión de Excepciones </div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalExcepciones()"><i class="fas fa-plus"></i> Nuevo Excepción</button>
+                        <?php if ($permMaestros['excepciones']['crear']): ?><button onclick="abrirModalExcepciones()"><i class="fas fa-plus"></i> Nuevo Excepción</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -558,7 +568,7 @@
                 <div class="section-header">
                     <div class="section-title">Generalidades de Empresas</div>
                     <div class="action-buttons">
-                        <button onclick="abrirModalGeneralidades()"><i class="fas fa-plus"></i> Nueva Configuración</button>
+                        <?php if ($permMaestros['generalidades']['crear']): ?><button onclick="abrirModalGeneralidades()"><i class="fas fa-plus"></i> Nueva Configuración</button><?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -1466,8 +1476,11 @@
             // null = ve todas las empresas; lista de ids = limitado a esas (Roles y permisos > Empresas que puede ver).
             'empresas' => Permisos::limitadoPorEmpresa() ? Permisos::empresasPermitidas() : null,
         ]); ?>;
+        // Maestros: {enfermeros: {ver, crear, editar, eliminar}, servicios: {...}, ...}. Sin "editar" los formularios se
+        // abren en solo lectura; sin "eliminar" no aparece el botón de borrar.
+        window.MAESTROS_PERM = <?php echo json_encode($permMaestros); ?>;
     </script>
-    <script src="../Vista/js/CoordinacionEnfermeria.js?v=30"></script>
+    <script src="../Vista/js/CoordinacionEnfermeria.js?v=31"></script>
     <script src="../Vista/js/MenuLateral.js?v=1"></script>
     <script src="../Vista/js/AsignacionTurnos.js?v=18"></script>
     <script src="../Vista/js/CuadroTurnos.js?v=2"></script>
@@ -1478,7 +1491,7 @@
     <script>
     window.PE_PUEDE = { permisos: <?php echo $puedePermisos ? 'true' : 'false'; ?>, parametros: <?php echo $puedeParametros ? 'true' : 'false'; ?> };
     </script>
-    <script src="../Vista/js/PermisosEnfermeria.js?v=6"></script>
+    <script src="../Vista/js/PermisosEnfermeria.js?v=7"></script>
     <script>
     var DocumentoUsuario = "<?php echo htmlspecialchars($DocumentoUsuario); ?>";
     var IdUsuario = "<?php echo htmlspecialchars($IdUsuario); ?>";

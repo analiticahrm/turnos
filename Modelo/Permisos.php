@@ -15,6 +15,9 @@ require_once __DIR__ . '/PermisosCatalogo.php';
 class Permisos {
     // Segundos entre revisiones de la versión de permisos en la base de datos.
     const REVISAR_CADA = 3;
+    // Formato de $_SESSION['perm']. 2 = maestros con ver/crear/editar/eliminar (2026-12-02); 3 = marca de la vista de
+    // médicos (puedeVistaMedicos, 2026-12-02). Una sesión con un formato menor se recalcula.
+    const FORMATO = 3;
 
     private static $tablasListas = null;
     private static $tablaEmpresas = null;
@@ -224,6 +227,29 @@ class Permisos {
         return count($propias) > 0 && count(array_diff($propias, PermisosCatalogo::accionesPortal())) === 0;
     }
 
+    // Rol de enfermería por nombre (Enfermero / Auxiliar) o por código (ENFERMERO / AUXILIAR, aunque el rol se renombre).
+    public static function esRolEnfermeria() {
+        if (self::perm() === null) return false;
+        return in_array($_SESSION['TipoRol'] ?? '', ['Enfermero', 'Auxiliar'], true)
+            || in_array(self::codigoRol(), ['ENFERMERO', 'AUXILIAR'], true);
+    }
+
+    // ¿Puede abrir la vista de médicos (index.php y las pantallas con Vista/Menu.php)? Solo se limita a quien entra al
+    // portal de enfermería (rol Enfermero o Auxiliar, o con "Entrar al portal"): pasa si tiene "Ir a la vista de médicos"
+    // (medicos.acceder). Los demás usuarios pasan siempre y el administrador también.
+    // Antes de la migración 2026-12-02_portal_vista_medicos (sin la marca VISTA_MEDICOS_SEMBRADA) nadie tiene aún esa
+    // acción y se sigue la regla anterior: no pasan los roles de enfermería ni quien solo tiene acciones del portal.
+    public static function puedeVistaMedicos() {
+        $p = self::perm();
+        if ($p === null) return false;
+        if (!empty($p['admin'])) return true;
+        if (empty($p['vistaMedicos'])) {
+            return !(self::esRolEnfermeria() || self::esSoloPortal());
+        }
+        if (!self::esRolEnfermeria() && !isset($p['acciones']['portal.acceder'])) return true;
+        return isset($p['acciones']['medicos.acceder']);
+    }
+
     // Tiene alguna acción de la consola de coordinación (cualquiera que no sea del portal).
     public static function tieneAccesoConsola() {
         $p = self::perm();
@@ -284,6 +310,16 @@ class Permisos {
         }
     }
 
+    // Maestros (PermisosCatalogo::maestros): exige la operación que corresponde a la acción del controlador
+    // (Ingresar = crear, Actualizar = editar, Eliminar = eliminar). Cualquier otra acción no exige nada aquí.
+    public static function exigirOperacionMaestro($maestro, $accionControlador) {
+        $op = ['Ingresar' => 'crear', 'Actualizar' => 'editar', 'Eliminar' => 'eliminar'][$accionControlador] ?? null;
+        if ($op === null) return;
+        $m = PermisosCatalogo::maestros()[$maestro] ?? null;
+        $verbo = PermisosCatalogo::operaciones()[$op][1];
+        self::exigirGlobal("$maestro.$op", 'Tu usuario no tiene permiso para ' . $verbo . ' ' . ($m ? $m[2] : $maestro) . '.');
+    }
+
     // ------------------------------------------------------------------ carga y vigencia
 
     // Calcula los permisos del usuario y los deja en la sesión. Se llama al iniciar sesión.
@@ -321,6 +357,7 @@ class Permisos {
         $servicios = [];
         $empresas = [];
         $version = 0;
+        $vistaMedicos = false;
 
         // Alcance por empresa (migración 2026-12-01). Sin la tabla nadie queda limitado.
         if (!$admin && self::tablaEmpresasLista($pdo)) {
@@ -334,17 +371,22 @@ class Permisos {
             $a = $pdo->prepare("SELECT CodigoAccion, Alcance FROM rol_accion WHERE IdRol = :r");
             $a->bindValue(':r', (int)$f['IdRolUsuario'], PDO::PARAM_INT);
             $a->execute();
+            // expandirLegado: una fila vieja "<maestro>.gestionar" vale por ver, crear, editar y eliminar (migración 2026-12-02).
             foreach ($a->fetchAll(PDO::FETCH_ASSOC) as $x) {
-                $acciones[$x['CodigoAccion']] = $x['Alcance'];
+                foreach (PermisosCatalogo::expandirLegado($x['CodigoAccion']) as $codigo) {
+                    $acciones[$codigo] = $x['Alcance'];
+                }
             }
             $o = $pdo->prepare("SELECT CodigoAccion, Efecto, Alcance FROM usuario_accion WHERE IdUsuario = :u");
             $o->bindValue(':u', (int)$idUsuario, PDO::PARAM_INT);
             $o->execute();
             foreach ($o->fetchAll(PDO::FETCH_ASSOC) as $x) {
-                if ($x['Efecto'] === 'denegar') {
-                    unset($acciones[$x['CodigoAccion']]);
-                } else {
-                    $acciones[$x['CodigoAccion']] = $x['Alcance'];
+                foreach (PermisosCatalogo::expandirLegado($x['CodigoAccion']) as $codigo) {
+                    if ($x['Efecto'] === 'denegar') {
+                        unset($acciones[$codigo]);
+                    } else {
+                        $acciones[$codigo] = $x['Alcance'];
+                    }
                 }
             }
             $s = $pdo->prepare("SELECT IdServicio FROM usuario_servicio WHERE IdUsuario = :u");
@@ -352,6 +394,12 @@ class Permisos {
             $s->execute();
             $servicios = array_map('intval', $s->fetchAll(PDO::FETCH_COLUMN));
             $version = self::versionActual($pdo);
+            // La migración del permiso "Ir a la vista de médicos" ya sembró los roles (ver puedeVistaMedicos).
+            try {
+                $vistaMedicos = $pdo->query("SELECT 1 FROM enfermeria_parametro WHERE Clave = 'VISTA_MEDICOS_SEMBRADA'")->fetchColumn() !== false;
+            } catch (PDOException $e) {
+                $vistaMedicos = false;
+            }
         } else {
             $defecto = PermisosCatalogo::porDefecto();
             $acciones = $codigoRol !== null && isset($defecto[$codigoRol]) ? $defecto[$codigoRol] : [];
@@ -370,14 +418,18 @@ class Permisos {
                 unset($acciones[$codigo]);
             }
         }
+        // Crear, editar o eliminar en un maestro sin poder verlo no sirve: se quitan.
+        $acciones = PermisosCatalogo::quitarEscriturasSinVer($acciones);
 
         return [
+            'formato'   => self::FORMATO,
             'uid'       => (int)$idUsuario,
             'codigoRol' => $codigoRol,
             'admin'     => $admin,
             'acciones'  => $acciones,
             'servicios' => $servicios,
             'empresas'  => $empresas,
+            'vistaMedicos' => $vistaMedicos,
             'version'   => $version,
             'chk'       => time(),
         ];
@@ -513,8 +565,9 @@ class Permisos {
         $uid = (int)($_SESSION['IdUsuario'] ?? 0);
         if ($uid === 0) return null;
         $p = $_SESSION['perm'] ?? null;
-        // Sin 'empresas': sesión abierta antes del alcance por empresa; se recalcula para no dejarla sin límite.
-        if (!is_array($p) || (int)($p['uid'] ?? 0) !== $uid || !array_key_exists('empresas', $p)) {
+        // Formato viejo (sesión abierta antes del alcance por empresa o de los permisos ver/crear/editar/eliminar de los
+        // maestros): se recalcula para no dejarla sin límite ni con el permiso "gestionar" que ya no existe.
+        if (!is_array($p) || (int)($p['uid'] ?? 0) !== $uid || (int)($p['formato'] ?? 0) < self::FORMATO) {
             return self::recargar($uid);
         }
         if (time() - (int)$p['chk'] >= self::REVISAR_CADA) {
