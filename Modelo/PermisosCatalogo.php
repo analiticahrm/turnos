@@ -28,7 +28,7 @@ class PermisosCatalogo {
             'portal.acceder'          => ['portal', 'Entrar al portal', 'Ver su calendario, sus turnos y su sueldo estimado.', false],
             'cambios.solicitar'       => ['portal', 'Solicitar cambios de turno', 'Pedir a un compañero del servicio intercambiar un turno.', false],
             'cambios.responder'       => ['portal', 'Responder cambios de turno', 'Aceptar o rechazar las solicitudes que le envían sus compañeros.', false],
-            'medicos.acceder'         => ['portal', 'Ir a la vista de médicos', 'Para quien entra al portal (Enfermero, Auxiliar o con «Entrar al portal»): con este permiso también puede abrir la vista de médicos; sin él se queda en el portal. A los demás no les cambia nada.', false],
+            'medicos.acceder'         => ['portal', 'Ir a la vista de médicos', 'El logo de la Coordinación lo lleva a la vista de médicos (es el único camino). Quien entra al portal (Enfermero, Auxiliar o con «Entrar al portal») además necesita acceso a la Coordinación; sin ella no pasa aunque lo tenga.', false],
 
             'informes.diario'         => ['informes', 'Ver el informe diario', 'Consultar las agendas médicas de un día, por especialidad.', false],
             'informes.mensual'        => ['informes', 'Ver el informe mensual', 'Consultar las agendas médicas de un mes completo, con filtros y exportación.', false],
@@ -192,8 +192,9 @@ class PermisosCatalogo {
                 ['turnos.ver', 'turnos.editar', 'turnos.generar', 'turnos.novedad', 'turnos.novedad_revertir', 'cuadro.confirmar',
                  'cambios.bandeja', 'cambios.resolver', 'cambios.revertir', 'cambios.notificar', 'bitacora.ver', 'medicos.acceder'],
                 'servicios'),
-            'ENFERMERO' => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
-            'AUXILIAR'  => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
+            // medicos.acceder solo sirve si además se les da acceso a la Coordinación (Permisos::puedeVistaMedicos).
+            'ENFERMERO' => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario', 'medicos.acceder']),
+            'AUXILIAR'  => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario', 'medicos.acceder']),
         ];
     }
 
@@ -231,7 +232,8 @@ class PermisosCatalogo {
 
     // Acciones de solo consulta que puede tener cualquier rol (también los de médicos): no convierten a nadie en
     // usuario del portal ni le dan acceso a la consola de coordinación. "Ir a la vista de médicos" va aquí por lo mismo:
-    // la tienen casi todos los roles (migración 2026-12-02) y solo pesa para quien entra al portal.
+    // la tienen casi todos los roles (migración 2026-12-02) y solo decide el logo de la Coordinación y, para quien entra
+    // al portal, si puede abrir la vista de médicos.
     public static function accionesConsulta() {
         return ['informes.diario', 'informes.mensual', 'medicos.acceder'];
     }

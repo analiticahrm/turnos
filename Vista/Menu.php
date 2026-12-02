@@ -18,7 +18,7 @@
     $IdUsuario = $_SESSION['IdUsuario'] ?? '';
     $TipoRol = $_SESSION['TipoRol'] ?? '';
     // Las pantallas de médicos que usan este menú: quien entra al portal de enfermería (Enfermero, Auxiliar o con
-    // "Entrar al portal") solo pasa con el permiso "Ir a la vista de médicos"; si no, va a su portal.
+    // "Entrar al portal") solo pasa si tiene acceso a la Coordinación y "Ir a la vista de médicos"; si no, va a su portal.
     include_once(__DIR__ . '/../Modelo/Permisos.php');
     if ($TipoRol !== '' && Permisos::logueado() && !Permisos::puedeVistaMedicos()) {
         echo '<script>location.replace("../Vista/PortalEnfermeria.php");</script>';
@@ -122,12 +122,6 @@
                     if (Permisos::tieneAccesoConsola()) {
                     ?>
                     <li><a href="../Vista/CoordinacionEnfermeria.php">Coordinación de enfermería</a></li>
-                    <?php
-                    }
-                    // De vuelta al portal de enfermería para quien también entra a él.
-                    if (!Permisos::esAdmin() && Permisos::tiene('portal.acceder')) {
-                    ?>
-                    <li><a href="../Vista/PortalEnfermeria.php">Mi portal de enfermería</a></li>
                     <?php
                     }
                     ?>

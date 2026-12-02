@@ -125,9 +125,6 @@
                 <?php if ($esEnfermeria && Permisos::tieneAccesoConsola()): ?>
                 <a class="btn-cambiar-vista" href="../Vista/CoordinacionEnfermeria.php" title="Tienes permisos de coordinación"><i class="fas fa-clipboard-list"></i> <span>Coordinación</span></a>
                 <?php endif; ?>
-                <?php if ($esEnfermeria && Permisos::puedeVistaMedicos()): /* permiso "Ir a la vista de médicos" */ ?>
-                <a class="btn-cambiar-vista" href="../Vista/index.php" title="Ir a la vista de médicos"><i class="fas fa-stethoscope"></i> <span>Vista de médicos</span></a>
-                <?php endif; ?>
                 <div id="campana-enfermeria" class="campana"></div>
                 <img src="../Assets/ICON/PERFIL.png" alt="Foto de perfil">
                 <div class="user-details">

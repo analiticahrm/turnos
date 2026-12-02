@@ -234,20 +234,42 @@ class Permisos {
             || in_array(self::codigoRol(), ['ENFERMERO', 'AUXILIAR'], true);
     }
 
+    // Entra al portal de enfermería: rol Enfermero o Auxiliar, o con "Entrar al portal" (el administrador no).
+    public static function entraAlPortal() {
+        $p = self::perm();
+        if ($p === null || !empty($p['admin'])) return false;
+        return self::esRolEnfermeria() || isset($p['acciones']['portal.acceder']);
+    }
+
     // ¿Puede abrir la vista de médicos (index.php y las pantallas con Vista/Menu.php)? Solo se limita a quien entra al
-    // portal de enfermería (rol Enfermero o Auxiliar, o con "Entrar al portal"): pasa si tiene "Ir a la vista de médicos"
-    // (medicos.acceder). Los demás usuarios pasan siempre y el administrador también.
+    // portal de enfermería: el único camino es el logo de la Coordinación (CoordinacionEnfermeria.php), así que necesita
+    // acceso a la Coordinación y además "Ir a la vista de médicos" (medicos.acceder). Sin acceso a la Coordinación nunca
+    // pasa. Los demás usuarios pasan siempre y el administrador también.
     // Antes de la migración 2026-12-02_portal_vista_medicos (sin la marca VISTA_MEDICOS_SEMBRADA) nadie tiene aún esa
     // acción y se sigue la regla anterior: no pasan los roles de enfermería ni quien solo tiene acciones del portal.
     public static function puedeVistaMedicos() {
         $p = self::perm();
         if ($p === null) return false;
         if (!empty($p['admin'])) return true;
+        if (!self::entraAlPortal()) return true;
+        if (!self::tieneAccesoConsola()) return false;
         if (empty($p['vistaMedicos'])) {
-            return !(self::esRolEnfermeria() || self::esSoloPortal());
+            return !self::esRolEnfermeria();
         }
-        if (!self::esRolEnfermeria() && !isset($p['acciones']['portal.acceder'])) return true;
         return isset($p['acciones']['medicos.acceder']);
+    }
+
+    // ¿El logo de la Coordinación lleva a la vista de médicos? Es el único camino y lo decide "Ir a la vista de médicos"
+    // (medicos.acceder) para cualquier rol que entre a la Coordinación (también Talento Humano, Nómina...). Quien entra
+    // al portal además tiene que poder abrir la vista (puedeVistaMedicos). Antes de la migración (sin la marca
+    // VISTA_MEDICOS_SEMBRADA) los coordinadores lo conservan como hasta ahora.
+    public static function logoLlevaAMedicos() {
+        $p = self::perm();
+        if ($p === null) return false;
+        if (!empty($p['admin'])) return true;
+        if (!self::puedeVistaMedicos()) return false;
+        if (isset($p['acciones']['medicos.acceder'])) return true;
+        return empty($p['vistaMedicos']) && in_array($p['codigoRol'], ['COORD_ENFERMERIA', 'COORD_SERVICIO'], true);
     }
 
     // Tiene alguna acción de la consola de coordinación (cualquiera que no sea del portal).

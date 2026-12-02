@@ -82,10 +82,9 @@
     $puedeSeccionPermisos = $puedePermisos || $puedeParametros;
     $DocumentoUsuario = $_SESSION['DocumentoUsuario'] ?? '';
     $IdUsuario = $_SESSION['IdUsuario'] ?? '';
-    // El logo del menu lleva al inicio (index.php) solo a administradores y coordinadores, y solo si pueden abrir la
-    // vista de medicos (quien entra al portal necesita "Ir a la vista de medicos"); si no, el logo no es un enlace.
-    $puedeIrInicio = Permisos::puedeVistaMedicos()
-        && (Permisos::esAdmin() || in_array(Permisos::codigoRol(), ['COORD_ENFERMERIA', 'COORD_SERVICIO'], true));
+    // El logo del menu es el unico camino a la vista de medicos (index.php): lo decide el permiso "Ir a la vista de
+    // medicos" para cualquier rol (Permisos::logoLlevaAMedicos); sin el, el logo no es un enlace.
+    $puedeIrInicio = Permisos::logoLlevaAMedicos();
 
     include_once("../Modelo/conexionPDO.php");
     $objetoConexion = new Conexion;
