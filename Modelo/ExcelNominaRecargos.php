@@ -2,8 +2,7 @@
 // Excel del detalle de Nómina de Recargos (botón "Exportar a Excel" de la consola).
 //  - Hoja "Novedades": el mismo formato de la planilla de novedades que usa nómina (horas por concepto con su código:
 //    RN 2000, RNF 2002, RDF 2009, HED 2003, HEN 2004, HEDF 2005, HENF 2006 y TOTAL NOVEDAD = suma de esos conceptos).
-//  - Hoja "Valores": los pesos de cada concepto, totales, devengado, deducciones/neto, coberturas y estado de la nómina.
-//  - Hoja "Información": filtros, fecha, quién la generó y cómo leer los códigos.
+//  Solo esa hoja: el usuario pidió quitar las de valores en pesos e información (2026-12-02).
 // Recibe las filas tal como las arma NominaRecargos::calcular (ya filtradas por empresa del usuario y por lo que se ve).
 require_once __DIR__ . '/../Vista/excel/vendor/autoload.php';
 
@@ -46,8 +45,7 @@ class ExcelNominaRecargos {
 
     /**
      * Genera el archivo y lo envía al navegador.
-     * $meta: fuente ('enfermeria'|'medico'), anio, mes, empresa (nombre o ''), areaServicio (nombre o ''), usuario,
-     *        estados [IdMedico => situación del flujo de aprobación].
+     * $meta: fuente ('enfermeria'|'medico'), anio, mes, empresa (nombre o '', va en el título).
      */
     public static function descargar(array $detalle, array $meta) {
         $meses = ['', 'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
@@ -143,100 +141,6 @@ class ExcelNominaRecargos {
         for ($i = 6; $i <= 6 + count($conceptos); $i++) $h->getColumnDimension(self::col($i))->setWidth(9);
         $h->getColumnDimension(self::col(7 + count($conceptos)))->setWidth(28);
         $h->getColumnDimension(self::col(8 + count($conceptos)))->setWidth(30);
-
-        // ------------------------------------------------------------ hoja 2: Valores
-        $v = $libro->createSheet();
-        $v->setTitle('Valores');
-        $conNeto = false;
-        foreach ($detalle as $f) { if (($f['alcance'] ?? '') !== 'recargos' && empty($f['SeLiquidaAparte'])) { $conNeto = true; break; } }
-        $encV = array_merge(['Cédula', 'Nombre', $esEnf ? 'Cargo' : 'Especialidad', 'Empresa', 'Tipo contrato', $esEnf ? 'Servicio' : 'Área', 'Sueldo base', 'Valor hora'],
-            array_map(function ($c) { return $c[1] . ' $'; }, $conceptos),
-            ['Total recargos', 'Total extras', 'Devengado'], $conNeto ? ['Deducciones', 'Neto'] : [],
-            ['Horas de coberturas', 'De ellas extra', $esEnf ? 'Estado nómina' : null, 'Observaciones']);
-        $encV = array_values(array_filter($encV, function ($x) { return $x !== null; }));
-        foreach ($encV as $i => $t) $v->setCellValue(self::col($i + 1) . '1', $t);
-        $ultV = self::col(count($encV));
-        $v->getStyle('A1:' . $ultV . '1')->getFont()->setBold(true);
-        $v->getStyle('A1:' . $ultV . '1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('E7E6E6');
-        $v->getStyle('A1:' . $ultV . '1')->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-        $v->getRowDimension(1)->setRowHeight(30);
-        $etqEstado = ['guardada' => 'Guardada', 'aprobada' => 'Aprobada', 'revisada' => 'Revisada', 'devuelta' => 'Devuelta'];
-        $r = 2;
-        foreach ($detalle as $f) {
-            $c = 1;
-            $put = function ($valor, $texto = false) use ($v, &$c, $r) {
-                $celda = self::col($c++) . $r;
-                if ($texto) $v->setCellValueExplicit($celda, (string)$valor, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-                else $v->setCellValue($celda, $valor);
-            };
-            $aparte = !empty($f['SeLiquidaAparte']);
-            $sinValores = $aparte || !empty($f['SinParametrizar']);
-            $put($f['DocumentoMedico'] ?? '', true);
-            $put($f['NombreMedico']);
-            $put($f['Perfil'] ?? '');
-            $put($f['Empresa'] ?? '');
-            $put($f['Contrato'] ?? '');
-            $put($f['AreaServicio'] ?? '');
-            $put($sinValores ? null : self::num($f, 'SalarioBase'));
-            $put($sinValores ? null : self::num($f, 'valorHora'));
-            $tRec = 0.0; $tExt = 0.0;
-            foreach ($conceptos as $cc) {
-                $val = $sinValores ? null : self::num($f, $cc[3]);
-                if (!$sinValores) { if (strpos($cc[1], 'HE') === 0) $tExt += $val; else $tRec += $val; } // HED, HEN, HEDF, HENF = extras
-                $put($val);
-            }
-            $put($sinValores ? null : round($tRec, 2));
-            $put($sinValores ? null : round($tExt, 2));
-            $put($sinValores ? null : self::num($f, 'totalDevengado'));
-            if ($conNeto) {
-                $soloRec = ($f['alcance'] ?? '') === 'recargos';
-                $put($sinValores || $soloRec ? null : self::num($f, 'totalDeducciones'));
-                $put($sinValores || $soloRec ? null : self::num($f, 'totalNeto'));
-            }
-            $put(self::num($f, 'horasCobertura'));
-            $put(self::num($f, 'horasCoberturaExtra'));
-            if ($esEnf) $put($etqEstado[$meta['estados'][(int)$f['IdMedico']] ?? ''] ?? 'Sin guardar');
-            $obs = $aparte ? 'Especialidad que requiere liquidación: se liquida aparte (sin recargos ni extras).' : implode(' ', $f['Pendiente'] ?? []);
-            $put($obs);
-            $r++;
-        }
-        // Formato de pesos en las columnas de valores (desde "Sueldo base" hasta "Neto"/"Devengado").
-        $primeraPesos = 7;
-        $ultimaPesos = 8 + count($conceptos) + 3 + ($conNeto ? 2 : 0);
-        if ($r > 2) {
-            $v->getStyle(self::col($primeraPesos) . '2:' . self::col($ultimaPesos) . ($r - 1))->getNumberFormat()->setFormatCode('"$"#,##0.00');
-            $v->getStyle('A1:' . $ultV . ($r - 1))->applyFromArray($borde);
-            $v->setAutoFilter('A1:' . $ultV . ($r - 1));
-        }
-        $v->freezePane('C2');
-        for ($i = 1; $i <= count($encV); $i++) $v->getColumnDimension(self::col($i))->setWidth($i === 2 ? 36 : ($i === count($encV) ? 60 : 15));
-
-        // ------------------------------------------------------------ hoja 3: Información
-        $inf = $libro->createSheet();
-        $inf->setTitle('Información');
-        $filasInf = [
-            ['Reporte', 'Novedades de recargos y horas extra'],
-            ['Fuente', $esEnf ? 'Enfermería' : 'Médicos y otras especialidades'],
-            ['Mes', ucfirst(mb_strtolower($mesTxt))],
-            ['Empresa', $meta['empresa'] !== '' ? $meta['empresa'] : ($esEnf ? 'Todas' : '')],
-            [$esEnf ? 'Servicio' : 'Área', $meta['areaServicio'] !== '' ? $meta['areaServicio'] : 'Todos'],
-            ['Personas', count($detalle)],
-            ['Generado por', $meta['usuario']],
-            ['Fecha', date('Y-m-d H:i')],
-            ['', ''],
-            ['Códigos', 'RN 2000 recargo nocturno · RNF 2002 recargo nocturno festivo · RDF 2009 recargo diurno festivo · HED 2003 extra diurna · HEN 2004 extra nocturna · HEDF 2005 extra diurna festiva · HENF 2006 extra nocturna festiva.'],
-            ['Recargo', 'Hora dentro de la jornada en horario nocturno, domingo o festivo: se paga solo el porcentaje adicional.'],
-            ['Hora extra', 'Hora por fuera de la jornada: se paga la hora completa más su porcentaje. Las coberturas de novedades se pagan como extra según la empresa (por semana siempre; por mes, lo que pase del cupo).'],
-        ];
-        if (!$esEnf) $filasInf[] = ['Parametrización', 'Calculado con la parametrización de nómina de la empresa elegida en el filtro.'];
-        foreach ($filasInf as $i => $p) {
-            $inf->setCellValue('A' . ($i + 1), $p[0]);
-            $inf->setCellValue('B' . ($i + 1), $p[1]);
-        }
-        $inf->getStyle('A1:A' . count($filasInf))->getFont()->setBold(true);
-        $inf->getColumnDimension('A')->setWidth(18);
-        $inf->getColumnDimension('B')->setWidth(110);
-        $inf->getStyle('B1:B' . count($filasInf))->getAlignment()->setWrapText(true);
 
         $libro->setActiveSheetIndex(0);
         $nombre = 'Novedades_' . ($esEnf ? 'Enfermeria' : 'Medicos') . '_' . sprintf('%04d-%02d', (int)$meta['anio'], (int)$meta['mes']) . '.xlsx';

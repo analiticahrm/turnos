@@ -228,7 +228,7 @@
     font-size: 0.68rem;
     font-weight: 700;
     color: #fff;
-    background: var(--accent-color);
+    background: var(--ec, var(--accent-color));
 }
 #nomina-recargos-content .nom-chips {
     display: flex;
@@ -312,9 +312,11 @@
     gap: 10px;
     margin-bottom: 12px;
 }
+#nomina-recargos-content .nom-acc-botones,
 #nomina-recargos-content .nom-acc-guardar {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
 }
 #nomina-recargos-content .nom-acciones-detalle .btn .fas { margin-right: 4px; }
@@ -347,3 +349,18 @@
     background: #00a896;
     transition: width 0.3s ease;
 }
+
+/* ---------- color por empresa (el mismo de la grilla de turnos): franja a la izquierda del nombre y leyenda ---------- */
+#nomina-recargos-content .nom-detalle td.nom-persona.nom-emp-franja {
+    box-shadow: inset 4px 0 0 var(--ec, #9ca3af), 1px 0 0 var(--card-border);
+    padding-left: 14px;
+}
+#nomina-recargos-content .nom-emp-ley {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+#nomina-recargos-content .nom-emp-ley-item b { color: var(--text-primary); margin-left: 2px; }

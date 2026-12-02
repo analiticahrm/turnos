@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="css/AsignacionTurnos.css?v=15">
     <link rel="stylesheet" href="css/MenuLateral.css?v=1">
     <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=2">
-    <link rel="stylesheet" href="css/NominaRecargos.css?v=2">
+    <link rel="stylesheet" href="css/NominaRecargos.css?v=4">
     <link rel="stylesheet" href="css/CuadroTurnos.css?v=2">
     <link rel="stylesheet" href="css/NovedadesTurno.css?v=2">
     <link rel="stylesheet" href="css/BitacoraTurnos.css?v=1">
@@ -1467,7 +1467,7 @@
             'empresas' => Permisos::limitadoPorEmpresa() ? Permisos::empresasPermitidas() : null,
         ]); ?>;
     </script>
-    <script src="../Vista/js/CoordinacionEnfermeria.js?v=28"></script>
+    <script src="../Vista/js/CoordinacionEnfermeria.js?v=30"></script>
     <script src="../Vista/js/MenuLateral.js?v=1"></script>
     <script src="../Vista/js/AsignacionTurnos.js?v=18"></script>
     <script src="../Vista/js/CuadroTurnos.js?v=2"></script>

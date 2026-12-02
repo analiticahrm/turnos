@@ -117,27 +117,17 @@ switch ($option) {
         }
         $anioExp = (int)substr($fechaInicio, 0, 4);
         $mesExp = (int)substr($fechaInicio, 5, 2);
-        $estados = [];
-        if ($fuente === 'enfermeria') {
-            $ep = $objetoNomina->estadoPeriodo($anioExp, $mesExp);
-            foreach ($ep['filas'] ?? [] as $fe) { $estados[(int)$fe['IdMedico']] = $fe['Situacion']; }
+        $nombreEmpresa = '';
+        if ($idEmpresa) {
+            $q = $conexion->prepare("SELECT NombreEmpresa FROM empresa WHERE IdEmpresa = ?");
+            $q->execute([(int)$idEmpresa]);
+            $nombreEmpresa = html_entity_decode((string)$q->fetchColumn(), ENT_QUOTES, 'UTF-8');
         }
-        $nombreDe = function ($sql, $id) use ($conexion) {
-            if (!$id) return '';
-            $q = $conexion->prepare($sql);
-            $q->execute([(int)$id]);
-            return html_entity_decode((string)$q->fetchColumn(), ENT_QUOTES, 'UTF-8');
-        };
         include_once("../Modelo/ExcelNominaRecargos.php");
         ini_set('display_errors', '0'); // un aviso de PHP dañaría el archivo
         ExcelNominaRecargos::descargar($detalle, [
             'fuente' => $fuente, 'anio' => $anioExp, 'mes' => $mesExp,
-            'empresa' => $nombreDe("SELECT NombreEmpresa FROM empresa WHERE IdEmpresa = ?", $idEmpresa),
-            'areaServicio' => $fuente === 'enfermeria'
-                ? $nombreDe("SELECT NombreServicio FROM servicio WHERE IdServicio = ?", $idAreaServicio)
-                : $nombreDe("SELECT NombreArea FROM area WHERE IdArea = ?", $idAreaServicio),
-            'usuario' => $_SESSION['NombreUsuario'] ?? '',
-            'estados' => $estados,
+            'empresa' => $nombreEmpresa, // va en el título de la hoja
         ]);
         exit;
 

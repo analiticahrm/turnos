@@ -3373,6 +3373,13 @@ function nomExtras(f, i) { return nomSuma(f, NOM_EXT, i); }
 
 function nomNormalizar(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
+// Color de cada empresa: el mismo de la grilla de turnos (AsignacionTurnos.js, COLOR_EMPRESA), fijo por IdEmpresa.
+const NOM_COLOR_EMPRESA = ['#2563eb', '#db2777', '#9333ea', '#ca8a04', '#0891b2', '#dc2626', '#65a30d', '#475569'];
+function colorEmpresaNomina(idEmpresa) {
+    const n = Number(idEmpresa);
+    return n > 0 ? NOM_COLOR_EMPRESA[(n - 1) % NOM_COLOR_EMPRESA.length] : '#9ca3af';
+}
+
 // Sigla de la empresa para la insignia (S&A, HRM…).
 function siglaEmpresa(nombre) {
     const n = String(nombre || '').trim();
@@ -3662,8 +3669,9 @@ function renderDetalle(detalle, fechaInicio) {
         const casilla = conSeleccion
             ? `<label class="nom-sel" title="${puedeSel ? 'Seleccionar para guardar' : 'No se puede guardar: ' + (f.SinParametrizar ? 'faltan datos' : 'ya está aprobada o revisada')}"><input type="checkbox" data-nom-sel="${f.IdMedico}" ${puedeSel && window._nomSel.has(String(f.IdMedico)) ? 'checked' : ''} ${puedeSel ? '' : 'disabled'}></label>`
             : '';
-        const persona = `<td class="nom-persona"><div class="nom-nombre">${casilla}${paramEsc(f.NombreMedico)}</div>` +
-            `<div class="nom-sub">${sigla ? `<span class="nom-emp">${paramEsc(sigla)}</span>` : ''}${paramEsc(f.Perfil || '')}${f.AreaServicio ? ' · ' + paramEsc(f.AreaServicio) : ''}</div>` +
+        const colorEmp = colorEmpresaNomina(f.IdEmpresa);
+        const persona = `<td class="nom-persona nom-emp-franja" style="--ec:${colorEmp}"><div class="nom-nombre">${casilla}${paramEsc(f.NombreMedico)}</div>` +
+            `<div class="nom-sub">${sigla ? `<span class="nom-emp" style="--ec:${colorEmp}" title="Empresa: ${paramEsc(f.Empresa || '')}${f.Contrato ? ' · ' + paramEsc(f.Contrato) : ''}">${paramEsc(sigla)}</span>` : ''}${paramEsc(f.Perfil || '')}${f.AreaServicio ? ' · ' + paramEsc(f.AreaServicio) : ''}</div>` +
             (chips ? `<div class="nom-chips">${chips}</div>` : '') + '</td>';
 
         tot.horas += Number(f.totalHoras || 0);
@@ -3722,9 +3730,27 @@ function barraAccionesDetalle(conSeleccion, nElegibles) {
              <button type="button" class="btn btn-primary btn-sm" id="nom-guardar-sel" onclick="guardarVariasNomina('seleccion')" disabled><i class="fas fa-save" aria-hidden="true"></i> Guardar seleccionadas (<span id="nom-n-sel">0</span>)</button>
              <button type="button" class="btn btn-outline btn-sm" id="nom-guardar-todas" onclick="guardarVariasNomina('todas')" ${nElegibles ? '' : 'disabled'}><i class="fas fa-layer-group" aria-hidden="true"></i> Guardar todas (${nElegibles})</button>
            </div>`
-        : '<div></div>';
-    return `<div class="nom-acciones-detalle">${guardar}
-        <button type="button" class="btn btn-outline btn-sm nom-btn-excel" onclick="exportarExcelNomina()" title="Descarga en Excel las personas que se ven en la tabla (con los filtros aplicados)"><i class="fas fa-file-excel" aria-hidden="true"></i> Exportar a Excel</button>
+        : '';
+    // Leyenda de empresas con cuántas personas de cada una se ven en la tabla.
+    const porEmpresa = {};
+    (window._detalleActual || []).forEach(f => {
+        const k = String(f.IdEmpresa || 0);
+        if (!porEmpresa[k]) porEmpresa[k] = { nombre: f.Empresa || 'Sin empresa', n: 0 };
+        porEmpresa[k].n++;
+    });
+    const leyenda = Object.keys(porEmpresa).length > 1 || Object.keys(porEmpresa)[0] !== '0'
+        ? '<div class="nom-emp-ley">' + Object.keys(porEmpresa).sort().map(k =>
+            {
+                const sigla = siglaEmpresa(porEmpresa[k].nombre) || '—';
+                const nombre = sigla === porEmpresa[k].nombre ? '' : paramEsc(porEmpresa[k].nombre) + ' '; // S&A: la sigla ya es el nombre
+                return `<span class="nom-emp-ley-item"><span class="nom-emp" style="--ec:${colorEmpresaNomina(k)}">${paramEsc(sigla)}</span>${nombre}<b>${porEmpresa[k].n}</b></span>`;
+            }).join('') + '</div>'
+        : '';
+    // Botones a la izquierda (guardar + exportar juntos) y la leyenda de empresas a la derecha.
+    return `<div class="nom-acciones-detalle">
+        <div class="nom-acc-botones">${guardar}
+            <button type="button" class="btn btn-outline btn-sm nom-btn-excel" onclick="exportarExcelNomina()" title="Descarga en Excel las personas que se ven en la tabla (con los filtros aplicados)"><i class="fas fa-file-excel" aria-hidden="true"></i> Exportar a Excel</button>
+        </div>${leyenda}
     </div>`;
 }
 
