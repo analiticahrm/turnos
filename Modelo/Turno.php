@@ -1354,13 +1354,15 @@ function EstadoLiquidado($NombreArea, $month, $year, $dia_inicio = 23, $dia_fin 
     $modificacion2->bindValue(':FechaFin', $end_date);
     $result = $modificacion2->execute() && $result;
     
-    // Tercera consulta: Actualizar horasadministrativas (rango 1-último día del mes)
+    // Tercera consulta: Actualizar horasadministrativas (rango 1-último día del mes).
+    // Solo las Confirmadas (1) pasan a Liquidada (3); Pendiente (0) y Rechazada (2) se quedan como están.
     $modificacion3 = $this->_conexion->prepare("
         UPDATE horasadministrativas N
         INNER JOIN medico A ON N.IdMedico = A.IdMedico
         INNER JOIN area C ON A.IdAreaMedico = C.IdArea
         SET N.EstadoHorasAdministrativas = 3
         WHERE C.NombreArea = :NombreArea
+        AND N.EstadoHorasAdministrativas = 1
         AND N.FechaHorasAdministrativas BETWEEN :FechaInicioHAdmin AND :FechaFinHAdmin");
     $modificacion3->bindValue(':NombreArea', $NombreArea);
     $modificacion3->bindValue(':FechaInicioHAdmin', $start_date_hadmin);
@@ -1433,12 +1435,15 @@ function EstadoLiquidadoMedico($IdMedico, $month, $year, $dia_inicio = 23, $dia_
 
     // Tercera consulta: Actualizar horasadministrativas — no tiene columna de área en el
     // origen (horasadministrativas no está asociada a una nomenclatura), así que se marca
-    // la primera vez que se liquida CUALQUIER área del médico ese mes. No afecta el dinero
-    // liquidado (ListarPorMedicoMes no filtra por este estado), solo un badge visual.
+    // la primera vez que se liquida CUALQUIER área del médico ese mes.
+    // Solo las Confirmadas (1) pasan a Liquidada (3). Las Pendientes (0) y Rechazadas (2) no
+    // cambian de estado y tampoco entran en el valor liquidado (Vista/Liquidar.php las excluye
+    // al armar la tabla de la que sale el JSON de la liquidación).
     $modificacion3 = $this->_conexion->prepare("
         UPDATE horasadministrativas N
         SET N.EstadoHorasAdministrativas = 3
         WHERE N.IdMedico = :IdMedico
+        AND N.EstadoHorasAdministrativas = 1
         AND N.FechaHorasAdministrativas BETWEEN :FechaInicio AND :FechaFin");
     $modificacion3->bindValue(':IdMedico', $IdMedico);
     $modificacion3->bindValue(':FechaInicio', $start_date_hadmin);
@@ -1514,17 +1519,20 @@ function VerificarLiquidacionCompleta($IdMedico, $month, $year, $dia_inicio = 23
              AND HE.EstadoHorasEfectivas != 0
              $condArea2) as count_hefectivas_no_3_no_0,
 
-            -- Verificar horasadministrativas (con rango de fechas diferente, sin filtro de área)
+            -- Verificar horasadministrativas (con rango de fechas diferente, sin filtro de área).
+            -- Solo cuentan las Confirmadas (1) y Liquidadas (3): las Pendientes (0) y Rechazadas (2)
+            -- no se liquidan, así que no deben impedir que el médico figure como liquidado.
             (SELECT COUNT(*)
              FROM horasadministrativas HA
              WHERE HA.IdMedico = :IdMedico
-             AND HA.FechaHorasAdministrativas BETWEEN :FechaInicioHAdmin AND :FechaFinHAdmin) as count_hadmin_total,
+             AND HA.FechaHorasAdministrativas BETWEEN :FechaInicioHAdmin AND :FechaFinHAdmin
+             AND HA.EstadoHorasAdministrativas IN (1, 3)) as count_hadmin_total,
 
             (SELECT COUNT(*)
              FROM horasadministrativas HA
              WHERE HA.IdMedico = :IdMedico
              AND HA.FechaHorasAdministrativas BETWEEN :FechaInicioHAdmin AND :FechaFinHAdmin
-             AND HA.EstadoHorasAdministrativas != 3) as count_hadmin_no_3
+             AND HA.EstadoHorasAdministrativas = 1) as count_hadmin_no_3
     ");
 
     $consulta->bindValue(':IdMedico', $IdMedico);

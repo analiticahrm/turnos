@@ -839,10 +839,14 @@ response.data.forEach(turno => {
     }
 });
 
-                // Integrar horas administrativas registradas
+                // Integrar horas administrativas registradas. Solo entran las Confirmadas (1) y
+                // Liquidadas (3): las Pendientes (0) y Rechazadas (2) no suman a la tabla y, como el
+                // JSON de la liquidación se arma leyendo esta tabla, tampoco quedan liquidadas.
+                // (El modal de detalle sí las sigue mostrando todas para poder confirmarlas.)
                 Object.keys(medicos).forEach(NombreMedico => {
                     const medico = medicos[NombreMedico];
-                    const horasAdmin = horasAdministrativas[NombreMedico] || [];
+                    const horasAdmin = (horasAdministrativas[NombreMedico] || [])
+                        .filter(hora => [1, 3].includes(parseInt(hora.EstadoHorasAdministrativas, 10)));
                     horasAdmin.forEach(hora => {
                         const areaName = NombreArea; // Use the fetched NombreArea
                         if (!medico.Areas[areaName]) {
