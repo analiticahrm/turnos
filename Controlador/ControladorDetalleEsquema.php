@@ -7,6 +7,12 @@ $conexion = $objetoConexion->conectar();
 include_once("../Modelo/DetalleEsquema.php");
 
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+// Los turnos de un esquema se guardan al crear o modificar el esquema (guardarEsquema en CoordinacionEnfermeria.js):
+// cambiarlos exige crear o editar esquemas (2026-12-02; antes no pedía ni sesión). Consultar sigue abierto.
+require_once("../Modelo/Permisos.php");
+if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
+    Permisos::exigirAlguna(['esquemas.crear', 'esquemas.editar'], true, 'Tu usuario no tiene permiso para modificar los esquemas de turnos.');
+}
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdDetalle = $_POST["IdDetalle"];
     $IdEsquema = $_POST["IdEsquema"];
