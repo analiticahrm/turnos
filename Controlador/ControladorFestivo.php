@@ -5,8 +5,13 @@ $objetoConexion = new Conexion;
 $conexion = $objetoConexion->conectar();
 
 include_once("../Modelo/Festivo.php");
+require_once("../Modelo/Permisos.php");
 
 $option = $_GET["Accion"] ?? '';
+// Los festivos son comunes a todas las empresas: no los cambia un usuario limitado a algunas.
+if (($option == 'Ingresar' || $option == 'Eliminar') && Permisos::limitadoPorEmpresa()) {
+    Permisos::denegar('Los festivos son comunes a todas las empresas; tu usuario está limitado a algunas y no puede cambiarlos.');
+}
 if ($option == 'Ingresar') {
     $IdFestivo = '';
     $Fecha = $_POST["Fecha"] ?? '';

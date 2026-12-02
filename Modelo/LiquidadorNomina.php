@@ -58,6 +58,24 @@ class LiquidadorNomina {
         return $set;
     }
 
+    // Expresión SQL (0/1) que dice si el turno 'te' (de quien lo cobra, 'pe') cubre la novedad de otra persona. Sin la
+    // columna IdTurnoOrigen (migración 14) no hay coberturas: 0.
+    public static function sqlEsCobertura($pdo) {
+        static $hay = null;
+        if ($hay === null) {
+            try {
+                $r = $pdo->query("SHOW COLUMNS FROM turno_enfermeria LIKE 'IdTurnoOrigen'");
+                $hay = $r && $r->fetchColumn() !== false;
+            } catch (PDOException $e) {
+                $hay = false;
+            }
+        }
+        if (!$hay) return "0";
+        return "(CASE WHEN te.IdTurnoOrigen IS NOT NULL AND EXISTS (SELECT 1 FROM turno_enfermeria tco
+                    INNER JOIN perfilenfermero pco ON pco.IdEnfPer = tco.IdEnfPer
+                    WHERE tco.IdTurnoEnfermeria = te.IdTurnoOrigen AND pco.IdMedico <> pe.IdMedico) THEN 1 ELSE 0 END)";
+    }
+
     // Turnos que EMPIEZAN en el mes (los activos).
     function turnosDelMes($idMedico, $anio, $mes) {
         $inicio = sprintf('%04d-%02d-01 00:00:00', $anio, $mes);
@@ -65,7 +83,9 @@ class LiquidadorNomina {
         $soloConfirmados = $this->soloCuadroConfirmado ? CuadroTurnos::sqlSoloConfirmados($this->_conexion) : '';
         // Se liquida por el DUEÑO DEL PAGO del turno (IdEnfPerPago si hubo intercambio): un cambio de turno entre dos
         // enfermeros cambia quién trabaja cada día, no quién cobra cada turno.
-        $q = $this->_conexion->prepare("SELECT te.FechaHoraInicio, te.FechaHoraFin
+        // EsCobertura: turno creado para cubrir la novedad de OTRA persona (IdTurnoOrigen apunta a su turno sellado). El
+        // motor lo paga como horas adicionales: en semanal, siempre extra; en mensual, extra lo que pase del cupo.
+        $q = $this->_conexion->prepare("SELECT te.FechaHoraInicio, te.FechaHoraFin, " . self::sqlEsCobertura($this->_conexion) . " AS EsCobertura
             FROM turno_enfermeria te INNER JOIN perfilenfermero pe ON pe.IdEnfPer = " . TurnoEnfermeria::sqlDuenoPago($this->_conexion) . "
             WHERE pe.IdMedico = :m AND (te.IdEstado IS NULL OR te.IdEstado = 1)
               AND te.FechaHoraInicio >= :i AND te.FechaHoraInicio < :f" . $soloConfirmados . "

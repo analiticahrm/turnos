@@ -5,8 +5,36 @@ $objetoConexion = new Conexion;
 $conexion = $objetoConexion->conectar();
 
 include_once("../Modelo/ExcepcionesPersonal.php");
+include_once("guardia_nomina.php");
 
 $option = $_GET["Accion"] ?? '';
+
+// Las excepciones guardan motivos del personal (salud, estudio...). Hasta 2026-12-01 este endpoint no pedía sesión.
+// Leer: quien gestiona excepciones o personal, o ve turnos (coordinadores; también capturar_fuentes.py del optimizador
+// con la cookie de un coordinador). Cambiar: "Gestionar excepciones". Un usuario limitado por empresa solo ve y
+// cambia las de personas de sus empresas.
+if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
+    Permisos::exigirGlobal('excepciones.gestionar', 'No tienes permiso para gestionar las excepciones del personal.');
+} else {
+    Permisos::exigirAlguna(['excepciones.gestionar', 'enfermeros.gestionar', 'turnos.ver'], false,
+        'No tienes permiso para consultar las excepciones del personal.');
+}
+if (Permisos::limitadoPorEmpresa()) {
+    // Dueña actual de la excepción (al modificar, eliminar o consultar por id).
+    $idExcepcionGuardia = (int)($_POST['IdExcepcion'] ?? ($_GET['IdExcepcion'] ?? 0));
+    if ($idExcepcionGuardia > 0 && in_array($option, ['Actualizar', 'Eliminar', 'ListarPorId'], true)) {
+        $q = $conexion->prepare("SELECT IdPersonal FROM excepcionespersonal WHERE IdExcepcion = :i");
+        $q->bindValue(':i', $idExcepcionGuardia, PDO::PARAM_INT);
+        $q->execute();
+        $duena = $q->fetchColumn();
+        if ($duena !== false) Permisos::exigirEmpresaDePersona($conexion, $duena);
+    }
+    // Persona indicada en el formulario o en la consulta.
+    $idPersonalGuardia = $_POST['IdPersonal'] ?? ($_GET['IdPersonal'] ?? '');
+    if ($idPersonalGuardia !== '' && in_array($option, ['Ingresar', 'Actualizar', 'ListarPorPersonal', 'VerificarDisponibilidad'], true)) {
+        Permisos::exigirEmpresaDePersona($conexion, $idPersonalGuardia);
+    }
+}
 
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdExcepcion = $_POST["IdExcepcion"] ?? '';
@@ -85,7 +113,7 @@ switch ($option) {
         break;
 
     case "ListarTodas":
-        echo json_encode($objetoExcepcion->listarTodas());
+        echo json_encode(Permisos::filtrarPorEmpresa($objetoExcepcion->listarTodas()));
         break;
 
     case "VerificarDisponibilidad":

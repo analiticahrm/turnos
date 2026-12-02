@@ -40,6 +40,23 @@ function exigirSobreTurno($novedades, $codigoAccion, $idTurno) {
     $servicio = $novedades->servicioDelTurno($idTurno);
     if ($servicio === null) responder(['success' => false, 'message' => 'El turno no existe o no tiene servicio.'], 404);
     Permisos::exigir($codigoAccion, $servicio);
+    // Usuario limitado por empresa: solo turnos de su personal (aunque vea los de todas las empresas).
+    if (Permisos::limitadoPorEmpresa()) {
+        $t = $novedades->detalleTurno($idTurno);
+        Permisos::exigirEmpresaDePersona($GLOBALS['conexion'], $t ? $t['IdMedico'] : 0,
+            'Ese turno es de una persona que no pertenece a las empresas a tu cargo.');
+    }
+}
+
+// Persona que cubre la novedad de un turno ya registrado (para deshacerla): mismo criterio que al elegirla.
+function exigirCoberturaRevertible($conexion, $idSello) {
+    if (Permisos::puedeCubrirConOtrasEmpresas()) return;
+    $q = $conexion->prepare("SELECT te.IdEnfPer FROM turno_enfermeria te WHERE te.IdTurnoOrigen = :id LIMIT 1");
+    $q->bindValue(':id', (int)$idSello, PDO::PARAM_INT);
+    $q->execute();
+    $idEnfPer = $q->fetchColumn();
+    if ($idEnfPer !== false) Permisos::exigirQuienCubre($conexion, $idEnfPer,
+        'Esta novedad la cubre personal de otra empresa: para deshacerla pide a coordinación de enfermería.');
 }
 
 try {
@@ -52,7 +69,12 @@ try {
         case 'CoberturaDisponible':
             $idTurno = entero($entrada['IdTurno'] ?? '');
             exigirSobreTurno($novedades, 'turnos.novedad', $idTurno);
-            responder(['success' => true, 'candidatos' => $novedades->coberturaDisponible($idTurno)]);
+            $candidatos = $novedades->coberturaDisponible($idTurno);
+            // Limitado por empresa y sin "Cubrir con personal de otras empresas": solo candidatos de su personal.
+            if (!Permisos::puedeCubrirConOtrasEmpresas()) {
+                $candidatos = Permisos::filtrarPorEmpresaDePersona($conexion, $candidatos);
+            }
+            responder(['success' => true, 'candidatos' => $candidatos]);
             break;
 
         case 'Aplicar':
@@ -60,6 +82,7 @@ try {
             $idTurno = entero($entrada['IdTurno'] ?? '');
             exigirSobreTurno($novedades, 'turnos.novedad', $idTurno);
             $cubre = ($entrada['IdEnfPerCubre'] ?? '') === '' ? null : entero($entrada['IdEnfPerCubre']);
+            if ($cubre) Permisos::exigirQuienCubre($conexion, $cubre);
             $r = $novedades->aplicar($idTurno, $entrada['Codigo'] ?? '', $entrada['Observacion'] ?? '', $cubre, $actor);
             responder($r, $r['success'] ? 200 : 409);
             break;
@@ -68,6 +91,7 @@ try {
             exigirPost();
             $idTurno = entero($entrada['IdTurno'] ?? '');
             exigirSobreTurno($novedades, 'turnos.novedad', $idTurno);
+            Permisos::exigirQuienCubre($conexion, entero($entrada['IdEnfPerCubre'] ?? ''));
             $r = $novedades->asignarCobertura($idTurno, entero($entrada['IdEnfPerCubre'] ?? ''), $actor);
             responder($r, $r['success'] ? 200 : 409);
             break;
@@ -79,6 +103,11 @@ try {
             exigirSobreTurno($novedades, 'turnos.editar', $idTurno);
             $codigo = trim((string)($entrada['Codigo'] ?? ''));
             if ($codigo !== '') exigirSobreTurno($novedades, 'turnos.novedad', $idTurno);
+            // Pasar el turno a otra persona es como darle la cobertura: mismo criterio de empresa.
+            $origenMover = $novedades->detalleTurno($idTurno);
+            if ($origenMover && (string)($entrada['IdEnfPerDestino'] ?? '') !== (string)$origenMover['IdEnfPer']) {
+                Permisos::exigirQuienCubre($conexion, entero($entrada['IdEnfPerDestino'] ?? ''));
+            }
             $r = $novedades->mover($idTurno, $entrada['IdEnfPerDestino'] ?? '', $entrada['Fecha'] ?? '', $codigo, $entrada['Observacion'] ?? '', $actor);
             responder($r, ($r['success'] || !empty($r['requiereMotivo'])) ? 200 : 409);
             break;
@@ -87,6 +116,7 @@ try {
             exigirPost();
             $idTurno = entero($entrada['IdTurno'] ?? '');
             exigirSobreTurno($novedades, 'turnos.novedad_revertir', $idTurno);
+            exigirCoberturaRevertible($conexion, $idTurno);
             $r = $novedades->revertir($idTurno, $actor);
             responder($r, $r['success'] ? 200 : 409);
             break;

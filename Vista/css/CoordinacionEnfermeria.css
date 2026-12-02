@@ -1172,3 +1172,32 @@ table.dataTable.row-border tbody th, table.dataTable.row-border tbody td, table.
     outline: 2px solid var(--accent-light);
     outline-offset: 4px;
 }
+
+/* Lista de Enfermeros: filtros sobre la tabla (empresa, contrato, cargo, servicio principal, estado). */
+#enfermeros-content .enf-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: flex-end;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--card-border);
+}
+#enfermeros-content .enf-filtros .form-group {
+    flex: 1 1 160px;
+    min-width: 150px;
+    margin-bottom: 0;
+}
+#enfermeros-content .enf-filtros-fin {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 4px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+@media (max-width: 700px) {
+    #enfermeros-content .enf-filtros .form-group { flex: 1 1 calc(50% - 14px); min-width: 0; }
+    #enfermeros-content .enf-filtros-fin { width: 100%; justify-content: space-between; }
+}

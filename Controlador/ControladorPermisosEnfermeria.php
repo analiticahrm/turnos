@@ -86,7 +86,11 @@ try {
                     FROM rol r ORDER BY r.TipoRol")->fetchAll(PDO::FETCH_ASSOC);
             }
             $servicios = $conexion->query("SELECT IdServicio, NombreServicio FROM servicio WHERE IdEstado = 1 ORDER BY NombreServicio")->fetchAll(PDO::FETCH_ASSOC);
+            $empresas = $conexion->query("SELECT IdEmpresa, NombreEmpresa, IdEstado FROM empresa ORDER BY NombreEmpresa")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($empresas as &$em) { $em['NombreEmpresa'] = html_entity_decode((string)$em['NombreEmpresa'], ENT_QUOTES, 'UTF-8'); }
+            unset($em);
             responder(['success' => true, 'grupos' => $grupos, 'acciones' => $acciones, 'roles' => $roles, 'servicios' => $servicios,
+                'empresas' => $empresas, 'alcanceEmpresas' => Permisos::tablaEmpresasLista($conexion),
                 'yo' => ['IdUsuario' => $idActor, 'IdRol' => (int)($_SESSION['IdRolUsuario'] ?? 0)]]);
             break;
 
@@ -202,9 +206,16 @@ try {
             $sv = $conexion->prepare("SELECT IdServicio FROM usuario_servicio WHERE IdUsuario = :u");
             $sv->bindValue(':u', $idUsuario, PDO::PARAM_INT);
             $sv->execute();
+            $empresasUsuario = [];
+            if (Permisos::tablaEmpresasLista($conexion)) {
+                $em = $conexion->prepare("SELECT IdEmpresa FROM usuario_empresa WHERE IdUsuario = :u");
+                $em->bindValue(':u', $idUsuario, PDO::PARAM_INT);
+                $em->execute();
+                $empresasUsuario = array_map('intval', $em->fetchAll(PDO::FETCH_COLUMN));
+            }
             responder(['success' => true, 'usuario' => $usuario, 'esAdmin' => ($usuario['CodigoRol'] === 'ADMIN'),
                 'accionesRol' => (object)$delRol, 'overrides' => (object)$overrides,
-                'servicios' => array_map('intval', $sv->fetchAll(PDO::FETCH_COLUMN))]);
+                'servicios' => array_map('intval', $sv->fetchAll(PDO::FETCH_COLUMN)), 'empresas' => $empresasUsuario]);
             break;
 
         case 'GuardarPermisosUsuario':
@@ -236,6 +247,42 @@ try {
                 responder(['success' => false, 'message' => 'No puedes quitarte a ti mismo el permiso de administrar permisos.'], 400);
             }
             $servicios = array_values(array_unique(array_filter(array_map('intval', $sv))));
+
+            // Empresas que puede ver (vacío = todas). Solo se tocan si el cliente las manda: una pantalla vieja en caché
+            // del navegador no debe borrar las que ya tiene.
+            $tocarEmpresas = isset($_POST['Empresas']);
+            $empresasAntes = [];
+            $empresas = [];
+            if ($tocarEmpresas) {
+                $emJson = json_decode((string)$_POST['Empresas'], true);
+                if (!is_array($emJson)) responder(['success' => false, 'message' => 'Datos con formato no válido.'], 400);
+                $empresas = array_values(array_unique(array_filter(array_map('intval', $emJson))));
+                sort($empresas);
+                if (!Permisos::tablaEmpresasLista($conexion)) {
+                    if ($empresas) responder(['success' => false, 'message' => 'Falta aplicar la migración 2026-12-01 (empresas por usuario) en la base de datos.'], 409);
+                    $tocarEmpresas = false;
+                } else {
+                    $ae = $conexion->prepare("SELECT IdEmpresa FROM usuario_empresa WHERE IdUsuario = :u ORDER BY IdEmpresa");
+                    $ae->bindValue(':u', $idUsuario, PDO::PARAM_INT);
+                    $ae->execute();
+                    $empresasAntes = array_map('intval', $ae->fetchAll(PDO::FETCH_COLUMN));
+                    if ($empresas) {
+                        $marcasE = implode(',', array_fill(0, count($empresas), '?'));
+                        $exE = $conexion->prepare("SELECT IdEmpresa FROM empresa WHERE IdEmpresa IN ($marcasE) ORDER BY IdEmpresa");
+                        $exE->execute($empresas);
+                        $empresas = array_map('intval', $exE->fetchAll(PDO::FETCH_COLUMN));
+                    }
+                    // Quien administra permisos pero está limitado a algunas empresas no puede ampliar el alcance de nadie
+                    // (ni el suyo) más allá de las empresas que él mismo ve.
+                    $propias = Permisos::empresasPermitidas();
+                    if ($propias !== null && $empresas !== $empresasAntes) {
+                        if ($idUsuario === $idActor || !$empresas || array_diff($empresas, $propias)) {
+                            responder(['success' => false, 'message' => 'Solo puedes asignar empresas que tú mismo ves, y no puedes cambiar las tuyas.'], 403);
+                        }
+                    }
+                    if ($empresas === $empresasAntes) $tocarEmpresas = false;
+                }
+            }
 
             $conexion->beginTransaction();
             $antOv = $conexion->prepare("SELECT CodigoAccion, Efecto, Alcance FROM usuario_accion WHERE IdUsuario = :u ORDER BY CodigoAccion");
@@ -276,8 +323,23 @@ try {
                 $servicios = $validos;
             }
             ksort($overrides);
+            $despues = ['excepciones' => $overrides, 'servicios' => $servicios];
+            if ($tocarEmpresas) {
+                $d3 = $conexion->prepare("DELETE FROM usuario_empresa WHERE IdUsuario = :u");
+                $d3->bindValue(':u', $idUsuario, PDO::PARAM_INT);
+                $d3->execute();
+                $i3 = $conexion->prepare("INSERT INTO usuario_empresa (IdUsuario, IdEmpresa, AsignadoPor) VALUES (:u, :e, :p)");
+                foreach ($empresas as $idEmpresa) {
+                    $i3->bindValue(':u', $idUsuario, PDO::PARAM_INT);
+                    $i3->bindValue(':e', $idEmpresa, PDO::PARAM_INT);
+                    $i3->bindValue(':p', mb_substr((string)$nombreActor, 0, 100));
+                    $i3->execute();
+                }
+                $antes['empresas'] = $empresasAntes;
+                $despues['empresas'] = $empresas;
+            }
             BitacoraTurnos::registrar($conexion, ['accion' => 'permisos_usuario', 'motivo' => 'Usuario: ' . $usuario['NombreUsuario'],
-                'antes' => $antes, 'despues' => ['excepciones' => $overrides, 'servicios' => $servicios]]);
+                'antes' => $antes, 'despues' => $despues]);
             Permisos::subirVersion($conexion);
             $conexion->commit();
             responder(['success' => true, 'message' => 'Permisos del usuario guardados.']);

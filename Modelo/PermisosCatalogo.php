@@ -37,6 +37,8 @@ class PermisosCatalogo {
             'turnos.generar'          => ['turnos', 'Generar turnos', 'Generar automáticamente el cuadro del mes.', true],
             'turnos.novedad'          => ['turnos', 'Registrar novedades', 'Quitar un turno confirmado con motivo y asignar su reemplazo.', true],
             'turnos.novedad_revertir' => ['turnos', 'Deshacer novedades', 'Revertir una novedad registrada por error.', true],
+            'turnos.ver_todas_empresas' => ['turnos', 'Ver turnos de todas las empresas', 'Para un usuario limitado por empresa: ve los turnos de todo el personal (asignación, calendario, cuadros, bitácora y cambios), pero solo edita los de sus empresas. La nómina y el personal siguen limitados a sus empresas. No cambia nada a quien ya ve todas.', false],
+            'turnos.cubrir_otras_empresas' => ['turnos', 'Cubrir con personal de otras empresas', 'Para un usuario limitado por empresa: al registrar una novedad o mover un turno puede elegir como cobertura a personal de otras empresas. Sin este permiso solo elige personal de sus empresas. No cambia nada a quien ya ve todas.', false],
 
             'cuadro.confirmar'        => ['cuadro', 'Confirmar cuadro', 'Confirmar el cuadro de turnos del servicio y mes (envía los correos).', true],
             'cuadro.reabrir'          => ['cuadro', 'Reabrir cuadro', 'Volver un cuadro confirmado a borrador.', true],
@@ -118,6 +120,21 @@ class PermisosCatalogo {
                 'servicios'),
             'ENFERMERO' => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
             'AUXILIAR'  => $todas(['portal.acceder', 'cambios.solicitar', 'cambios.responder', 'informes.diario']),
+        ];
+    }
+
+    // Acciones que un usuario limitado por empresa (tabla usuario_empresa) NO tiene aunque su rol o una excepción se las
+    // den: afectan a todo un servicio, que mezcla personal de varias empresas (generar y limpiar arman el servicio
+    // completo; confirmar o reabrir un cuadro y resolver cambios tocan a todo su personal), o cambian catálogos comunes a
+    // todas las empresas. Editar turnos y registrar o deshacer novedades sí las conserva, pero el servidor las limita a
+    // turnos de su personal (y la cobertura, a su personal salvo turnos.cubrir_otras_empresas).
+    public static function accionesSinLimiteEmpresa() {
+        return [
+            'turnos.generar',
+            'cuadro.confirmar', 'cuadro.reabrir',
+            'cambios.resolver', 'cambios.revertir', 'cambios.cupo_otorgar',
+            'servicios.gestionar', 'perfiles.gestionar', 'tiposturno.gestionar', 'esquemas.gestionar',
+            'parametros.enfermeria',
         ];
     }
 

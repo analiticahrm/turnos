@@ -26,6 +26,15 @@ if (!$conexion) responder(['success' => false, 'message' => 'No se pudo conectar
 function filtros($conexion, $soloAlcance = false) {
     $where = ['1 = 1'];
     $par = [];
+    // Limitado por empresa: solo registros cuya persona afectada es de sus empresas (los que no tienen persona, como
+    // cambios de permisos o parámetros, no se le muestran). Con "Ver turnos de todas las empresas" ve los de turnos de
+    // cualquier persona, pero los de nómina (con valores de la liquidación) siguen solo de sus empresas.
+    if (Permisos::limitadoPorEmpresa()) {
+        $deSusEmpresas = '1 = 1' . Permisos::sqlEmpresas(Permisos::sqlEmpresaDePersona('b.IdMedicoAfectado'));
+        $where[] = Permisos::limitadoPorEmpresaEnTurnos()
+            ? $deSusEmpresas
+            : "b.IdMedicoAfectado IS NOT NULL AND (b.Accion NOT LIKE 'nomina\\_%' OR ($deSusEmpresas))";
+    }
     if ($soloAlcance) {
         $permitidos = Permisos::serviciosPermitidos('bitacora.ver');
         if ($permitidos !== null) {

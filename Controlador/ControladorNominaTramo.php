@@ -13,6 +13,8 @@ $objetoTramo = new NominaTramo($conexion);
 switch ($option) {
     case "Guardar":
         exigirRolParametrizacionNomina();
+        // Los tramos de ley son comunes a todas las empresas: no los cambia un usuario limitado a algunas.
+        Permisos::exigirTodasLasEmpresas('Los tramos de ley son comunes a todas las empresas; tu usuario está limitado a algunas y no puede cambiarlos.');
         $tipo = $_POST["Tipo"] ?? '';
         $filas = json_decode($_POST["Filas"] ?? '[]', true);
         echo json_encode($objetoTramo->reemplazar($tipo, $filas));

@@ -1,0 +1,349 @@
+/* Nómina de Recargos (consola de coordinación): filtros, tarjetas de resumen, resumen por servicio/área y detalle por
+   persona. Recargos en ámbar y horas extra en verde azulado, en encabezados, celdas y tarjetas, para distinguirlos de un
+   vistazo. Funciona en modo claro y oscuro con las variables de CoordinacionEnfermeria.css. */
+
+#nomina-recargos-content {
+    --nom-rec: #b45309;
+    --nom-rec-bg: rgba(245, 158, 11, 0.10);
+    --nom-rec-borde: rgba(245, 158, 11, 0.45);
+    --nom-ext: #0f766e;
+    --nom-ext-bg: rgba(20, 184, 166, 0.10);
+    --nom-ext-borde: rgba(20, 184, 166, 0.45);
+}
+.dark-mode #nomina-recargos-content {
+    --nom-rec: #fbbf24;
+    --nom-rec-bg: rgba(251, 191, 36, 0.10);
+    --nom-ext: #2dd4bf;
+    --nom-ext-bg: rgba(45, 212, 191, 0.10);
+}
+
+/* #main-content es hijo de un contenedor flex y crecía con la tabla ancha del detalle: toda la página se desplazaba de lado
+   y los filtros y tarjetas quedaban fuera de vista. Mientras esta sección está visible el desplazamiento horizontal queda
+   dentro de la tabla (igual que en Asignación de turnos). */
+.main-content:has(> #nomina-recargos-content:not([style*="none"])) {
+    min-width: 0;
+}
+
+/* ---------- filtros ---------- */
+#nomina-recargos-content .nom-ayuda {
+    margin: -4px 0 14px;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    max-width: 900px;
+}
+#nomina-recargos-content .nom-filtros-fila,
+#nomina-recargos-content .nom-refinar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: flex-end;
+}
+#nomina-recargos-content .nom-filtros-fila .form-group,
+#nomina-recargos-content .nom-refinar .form-group {
+    flex: 1 1 180px;
+    min-width: 160px;
+    margin-bottom: 0;
+}
+#nomina-recargos-content .nom-filtros-fila .nom-mes {
+    flex: 1 1 210px;
+    min-width: 200px;
+}
+#nomina-recargos-content .nom-filtros-fila .nom-calcular {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+#nomina-recargos-content .nom-calcular .btn {
+    height: 42px;
+    padding: 0 22px;
+    white-space: nowrap;
+}
+#nomina-recargos-content .nom-refinar {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--card-border);
+}
+#nomina-recargos-content .nom-refinar .nom-buscar {
+    flex: 2 1 240px;
+}
+#nomina-recargos-content .nom-contador {
+    flex: 0 0 auto;
+    padding-bottom: 10px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+#nomina-recargos-content .nom-aviso {
+    margin: 0 0 14px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: var(--table-header-bg);
+    font-size: 0.88rem;
+    color: var(--text-primary);
+}
+#nomina-recargos-content .nom-aviso i {
+    color: var(--accent-color);
+    margin-right: 4px;
+}
+
+/* ---------- tarjetas de resumen ---------- */
+#nomina-recargos-content .nom-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+}
+#nomina-recargos-content .nom-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    border-left: 4px solid var(--card-border);
+    background: var(--card-bg);
+}
+#nomina-recargos-content .nom-kpi-rec { border-left-color: var(--nom-rec-borde); background: var(--nom-rec-bg); }
+#nomina-recargos-content .nom-kpi-ext { border-left-color: var(--nom-ext-borde); background: var(--nom-ext-bg); }
+#nomina-recargos-content .nom-kpi-dev { border-left-color: var(--accent-color); }
+#nomina-recargos-content .nom-kpi-titulo {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+#nomina-recargos-content .nom-kpi-rec .nom-kpi-titulo { color: var(--nom-rec); }
+#nomina-recargos-content .nom-kpi-ext .nom-kpi-titulo { color: var(--nom-ext); }
+#nomina-recargos-content .nom-kpi-valor {
+    font-size: 1.35rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+#nomina-recargos-content .nom-kpi-detalle {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+#nomina-recargos-content .nom-kpi-alerta {
+    color: var(--warning-color);
+    font-weight: 600;
+}
+
+/* ---------- tablas (resumen y detalle) ---------- */
+#nomina-recargos-content .nom-tabla {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.85rem;
+}
+#nomina-recargos-content .nom-tabla th,
+#nomina-recargos-content .nom-tabla td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--card-border);
+    vertical-align: middle;
+    background-clip: padding-box;
+}
+#nomina-recargos-content .nom-tabla thead th {
+    background: var(--table-header-bg);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+#nomina-recargos-content .nom-tabla tr.nom-grupos th {
+    text-align: center;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+}
+#nomina-recargos-content .nom-tabla th.nom-g-rec {
+    color: var(--nom-rec);
+    background: var(--nom-rec-bg);
+    border-bottom: 2px solid var(--nom-rec-borde);
+}
+#nomina-recargos-content .nom-tabla th.nom-g-ext {
+    color: var(--nom-ext);
+    background: var(--nom-ext-bg);
+    border-bottom: 2px solid var(--nom-ext-borde);
+}
+#nomina-recargos-content .nom-tabla th.nom-g-val {
+    border-bottom: 2px solid var(--card-border);
+}
+#nomina-recargos-content .nom-tabla .nom-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+#nomina-recargos-content .nom-tabla .nom-txt { text-align: left; }
+#nomina-recargos-content .nom-tabla td.nom-rec { background: var(--nom-rec-bg); }
+#nomina-recargos-content .nom-tabla td.nom-ext { background: var(--nom-ext-bg); }
+#nomina-recargos-content .nom-tabla th.nom-rec { color: var(--nom-rec); }
+#nomina-recargos-content .nom-tabla th.nom-ext { color: var(--nom-ext); }
+#nomina-recargos-content .nom-tabla .nom-cero { color: var(--text-secondary); opacity: 0.45; }
+#nomina-recargos-content .nom-tabla .nom-fuerte { font-weight: 700; color: var(--text-primary); }
+#nomina-recargos-content .nom-tabla tbody tr:hover td { filter: brightness(0.97); }
+.dark-mode #nomina-recargos-content .nom-tabla tbody tr:hover td { filter: brightness(1.15); }
+#nomina-recargos-content .nom-tabla tfoot td,
+#nomina-recargos-content .nom-tabla tr.nom-total td {
+    font-weight: 700;
+    border-top: 2px solid var(--card-border);
+    border-bottom: none;
+}
+
+/* Persona: columna fija a la izquierda al desplazar la tabla. */
+#nomina-recargos-content .nom-detalle .nom-persona {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 230px;
+    max-width: 300px;
+    text-align: left;
+    background: var(--card-bg);
+    box-shadow: 1px 0 0 var(--card-border);
+}
+#nomina-recargos-content .nom-detalle thead .nom-persona {
+    z-index: 2;
+    background: linear-gradient(var(--table-header-bg), var(--table-header-bg)), #ffffff;
+}
+/* En oscuro el fondo de tarjeta es translúcido: la columna fija necesita un fondo opaco. */
+.dark-mode #nomina-recargos-content .nom-detalle .nom-persona { background: #1e1e1e; }
+.dark-mode #nomina-recargos-content .nom-detalle thead .nom-persona {
+    background: linear-gradient(var(--table-header-bg), var(--table-header-bg)), #1e1e1e;
+}
+#nomina-recargos-content .nom-nombre {
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.25;
+}
+#nomina-recargos-content .nom-sub {
+    margin-top: 2px;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+}
+#nomina-recargos-content .nom-emp {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #fff;
+    background: var(--accent-color);
+}
+#nomina-recargos-content .nom-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+#nomina-recargos-content .nom-chip {
+    display: inline-block;
+    max-width: 280px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border: 1px solid var(--card-border);
+}
+#nomina-recargos-content .nom-chip-cob { color: var(--nom-ext); border-color: var(--nom-ext-borde); background: var(--nom-ext-bg); }
+#nomina-recargos-content .nom-chip-aparte { color: var(--text-secondary); }
+#nomina-recargos-content .nom-chip-aviso { color: var(--warning-color); border-color: var(--warning-color); }
+#nomina-recargos-content .nom-fila-aparte td { opacity: 0.75; }
+#nomina-recargos-content .nom-acc { white-space: nowrap; text-align: right; }
+
+/* ---------- leyenda ---------- */
+#nomina-recargos-content .nom-leyenda {
+    margin: 12px 0 0;
+    font-size: 0.8rem;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+#nomina-recargos-content .nom-ley {
+    display: inline-block;
+    margin: 0 4px 0 10px;
+    padding: 0 8px;
+    border-radius: 4px;
+    font-weight: 700;
+}
+#nomina-recargos-content .nom-ley:first-child { margin-left: 0; }
+#nomina-recargos-content .nom-ley-rec { color: var(--nom-rec); background: var(--nom-rec-bg); }
+#nomina-recargos-content .nom-ley-ext { color: var(--nom-ext); background: var(--nom-ext-bg); }
+
+/* ---------- celular ---------- */
+@media (max-width: 700px) {
+    #nomina-recargos-content .nom-filtros-fila .form-group,
+    #nomina-recargos-content .nom-refinar .form-group { flex: 1 1 100%; }
+    #nomina-recargos-content .nom-calcular .btn { width: 100%; }
+    #nomina-recargos-content .nom-detalle .nom-persona { min-width: 150px; max-width: 170px; }
+    #nomina-recargos-content .nom-chip { max-width: 150px; }
+    #nomina-recargos-content .nom-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #nomina-recargos-content .nom-kpi { padding: 10px; }
+    #nomina-recargos-content .nom-kpi-valor { font-size: 1.05rem; }
+}
+
+/* ---------- íconos de franja (también en la colilla, que se abre fuera de la sección) ---------- */
+.nom-ic { font-size: 0.85em; }
+.nom-ic-dia { color: #f59e0b; }
+.nom-ic-noche { color: #6366f1; }
+.dark-mode .nom-ic-noche { color: #a5b4fc; }
+.nom-ic-fes { color: #e11d48; font-size: 0.75em; margin-left: 2px; }
+.dark-mode .nom-ic-fes { color: #fb7185; }
+.nom-colilla-ic { display: inline-block; min-width: 26px; }
+#nomina-recargos-content .nom-tabla th.nom-th-cat { vertical-align: bottom; }
+#nomina-recargos-content .nom-th-ic {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 1.15rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+#nomina-recargos-content .nom-tabla th .fas { margin-right: 2px; }
+#nomina-recargos-content .nom-kpi-titulo .fas { margin-right: 3px; }
+
+/* ---------- acciones del detalle: guardar varias y exportar ---------- */
+#nomina-recargos-content .nom-acciones-detalle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+#nomina-recargos-content .nom-acc-guardar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+#nomina-recargos-content .nom-acciones-detalle .btn .fas { margin-right: 4px; }
+#nomina-recargos-content .nom-btn-excel .fa-file-excel { color: #16a34a; }
+#nomina-recargos-content .nom-sel {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 8px 0 0;
+    vertical-align: -2px;
+    cursor: pointer;
+}
+#nomina-recargos-content .nom-sel input {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: var(--accent-color);
+}
+#nomina-recargos-content .nom-sel input:disabled { cursor: not-allowed; opacity: 0.35; }
+
+/* Barra de progreso del guardado por lotes (dentro del diálogo). */
+.nom-progreso {
+    height: 10px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.1);
+}
+.nom-progreso-barra {
+    width: 0;
+    height: 100%;
+    background: #00a896;
+    transition: width 0.3s ease;
+}

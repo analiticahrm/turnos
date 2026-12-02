@@ -6,6 +6,8 @@
 // Los permisos se calculan al iniciar sesión ($_SESSION['perm']) y se recargan solos si cambian (PERMISOS_VERSION)
 // o si la sesión es anterior a este módulo. El administrador (CodigoRol = 'ADMIN') tiene todas las acciones.
 // Alcance 'servicios': la acción solo vale para los servicios que el usuario coordina (tabla usuario_servicio).
+// Alcance por empresa (tabla usuario_empresa): independiente de las acciones. Un usuario sin filas ve todas las
+// empresas; con filas, la nómina y el personal se limitan a esas empresas (Permisos::empresasPermitidas()).
 // Contingencia: si las tablas de la migración 12 no existen, se usan los permisos por defecto del rol deducido
 // del nombre (como hasta ahora) en lugar de dejar a todos sin acceso.
 require_once __DIR__ . '/PermisosCatalogo.php';
@@ -15,6 +17,7 @@ class Permisos {
     const REVISAR_CADA = 3;
 
     private static $tablasListas = null;
+    private static $tablaEmpresas = null;
 
     // ------------------------------------------------------------------ consulta
 
@@ -77,6 +80,142 @@ class Permisos {
         return $p === null ? [] : $p['servicios'];
     }
 
+    // ------------------------------------------------------------------ alcance por empresa
+
+    // null = ve todas las empresas; array = ids de las únicas empresas cuyo personal y nómina puede ver.
+    // Sin sesión devuelve [] (nada). El administrador siempre ve todo.
+    public static function empresasPermitidas() {
+        $p = self::perm();
+        if ($p === null) return [];
+        if (!empty($p['admin'])) return null;
+        $e = $p['empresas'] ?? [];
+        return $e ? $e : null;
+    }
+
+    // true solo para un usuario con sesión que tiene empresas asignadas. Sin sesión devuelve false: de cortar el acceso
+    // anónimo se encargan las guardias de cada endpoint, no este filtro.
+    public static function limitadoPorEmpresa() {
+        $p = self::perm();
+        return $p !== null && empty($p['admin']) && !empty($p['empresas']);
+    }
+
+    // true si el usuario puede ver datos de esa empresa. Una persona sin empresa (null) solo la ve quien ve todas.
+    public static function puedeEmpresa($idEmpresa) {
+        $e = self::empresasPermitidas();
+        if ($e === null) return true;
+        if ($idEmpresa === null || $idEmpresa === '' || !is_numeric($idEmpresa)) return false;
+        return in_array((int)$idEmpresa, $e, true);
+    }
+
+    // Turnos (asignación, calendario, cuadros, bitácora de turnos, cambios): un usuario limitado por empresa ve solo su
+    // personal, salvo que tenga "Ver turnos de todas las empresas" (turnos.ver_todas_empresas). Igual queda en solo
+    // lectura, y la nómina y el personal siguen limitados (para eso se usa limitadoPorEmpresa()).
+    public static function limitadoPorEmpresaEnTurnos() {
+        return self::limitadoPorEmpresa() && !self::tiene('turnos.ver_todas_empresas');
+    }
+
+    // Cobertura de novedades y turnos movidos a otra persona: un usuario limitado por empresa solo elige personal de sus
+    // empresas, salvo que tenga "Cubrir con personal de otras empresas" (turnos.cubrir_otras_empresas).
+    public static function puedeCubrirConOtrasEmpresas() {
+        return !self::limitadoPorEmpresa() || self::tiene('turnos.cubrir_otras_empresas');
+    }
+
+    // Persona (por IdEnfPer) que va a cubrir un turno o a recibirlo: exige que sea de sus empresas si hace falta.
+    public static function exigirQuienCubre($pdo, $idEnfPer, $mensaje = 'Solo puedes elegir personal de las empresas a tu cargo para cubrir o recibir turnos.') {
+        if (self::puedeCubrirConOtrasEmpresas() || (int)$idEnfPer <= 0) return;
+        $q = $pdo->prepare("SELECT IdMedico FROM perfilenfermero WHERE IdEnfPer = :e");
+        $q->bindValue(':e', (int)$idEnfPer, PDO::PARAM_INT);
+        $q->execute();
+        $idMedico = $q->fetchColumn();
+        self::exigirEmpresa($idMedico === false ? null : self::empresaDePersona($pdo, $idMedico), $mensaje);
+    }
+
+    // Persona (por IdEnfPer) cuyo turno se edita: un usuario limitado solo edita turnos de su personal.
+    public static function exigirTurnoDeSuPersonal($pdo, $idEnfPer) {
+        if (!self::limitadoPorEmpresa()) return;
+        $q = $pdo->prepare("SELECT IdMedico FROM perfilenfermero WHERE IdEnfPer = :e");
+        $q->bindValue(':e', (int)$idEnfPer, PDO::PARAM_INT);
+        $q->execute();
+        $idMedico = $q->fetchColumn();
+        self::exigirEmpresa($idMedico === false ? null : self::empresaDePersona($pdo, $idMedico),
+            'Solo puedes editar los turnos del personal de las empresas a tu cargo.');
+    }
+
+    // Filtra una lista de filas (arrays) dejando solo las de empresas permitidas, según la columna indicada.
+    public static function filtrarPorEmpresa(array $filas, $columna = 'IdEmpresa') {
+        if (!self::limitadoPorEmpresa()) return $filas;
+        return array_values(array_filter($filas, function ($f) use ($columna) {
+            return self::puedeEmpresa(is_array($f) ? ($f[$columna] ?? null) : null);
+        }));
+    }
+
+    // Fragmento SQL " AND <expr> IN (1,2)" con las empresas permitidas, o '' si ve todas. Los ids son enteros
+    // (salen de la base y se pasan por intval), así que el fragmento es seguro de concatenar.
+    public static function sqlEmpresas($expr) {
+        if (!self::limitadoPorEmpresa()) return '';
+        return ' AND ' . $expr . ' IN (' . implode(',', array_map('intval', self::empresasPermitidas())) . ')';
+    }
+
+    // Expresión SQL con la empresa vigente de una persona (la fila más reciente de empresaenfermero, la misma que
+    // usa la liquidación). $columnaMedico es la columna con el IdMedico, p. ej. 'm.IdMedico'.
+    public static function sqlEmpresaDePersona($columnaMedico) {
+        return "(SELECT ee_alc.IdEmpresa FROM empresaenfermero ee_alc WHERE ee_alc.IdMedico = $columnaMedico ORDER BY ee_alc.IdEmpEnf DESC LIMIT 1)";
+    }
+
+    // Empresa vigente de una persona del personal (null si no tiene).
+    public static function empresaDePersona($pdo, $idMedico) {
+        $q = $pdo->prepare("SELECT IdEmpresa FROM empresaenfermero WHERE IdMedico = :m ORDER BY IdEmpEnf DESC LIMIT 1");
+        $q->bindValue(':m', (int)$idMedico, PDO::PARAM_INT);
+        $q->execute();
+        $v = $q->fetchColumn();
+        return $v === false || $v === null ? null : (int)$v;
+    }
+
+    // Empresa vigente de varias personas a la vez: [IdMedico => IdEmpresa|null].
+    public static function empresasDePersonas($pdo, array $idsMedico) {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $idsMedico))));
+        $r = array_fill_keys($ids, null);
+        if (!$ids) return $r;
+        $marcas = implode(',', array_fill(0, count($ids), '?'));
+        $q = $pdo->prepare("SELECT IdMedico, IdEmpresa FROM empresaenfermero WHERE IdMedico IN ($marcas) ORDER BY IdEmpEnf");
+        $q->execute($ids);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $f) { $r[(int)$f['IdMedico']] = (int)$f['IdEmpresa']; } // gana la más reciente
+        return $r;
+    }
+
+    // Deja solo las filas cuya persona (columna $columnaMedico) es de una empresa permitida. Sin límite, no toca nada.
+    public static function filtrarPorEmpresaDePersona($pdo, array $filas, $columnaMedico = 'IdMedico') {
+        if (!self::limitadoPorEmpresa() || !$filas) return $filas;
+        $mapa = self::empresasDePersonas($pdo, array_column($filas, $columnaMedico));
+        return array_values(array_filter($filas, function ($f) use ($mapa, $columnaMedico) {
+            return self::puedeEmpresa($mapa[(int)($f[$columnaMedico] ?? 0)] ?? null);
+        }));
+    }
+
+    public static function exigirEmpresa($idEmpresa, $mensaje = 'No tienes acceso a los datos de esa empresa.') {
+        if (!self::logueado()) {
+            self::denegar('Inicia sesión para continuar.', 401);
+        }
+        if (!self::puedeEmpresa($idEmpresa)) {
+            self::denegar($mensaje);
+        }
+    }
+
+    public static function exigirEmpresaDePersona($pdo, $idMedico, $mensaje = 'Esa persona no pertenece a una empresa a tu cargo.') {
+        if (!self::limitadoPorEmpresa()) return;
+        self::exigirEmpresa(self::empresaDePersona($pdo, $idMedico), $mensaje);
+    }
+
+    // Lo que solo puede hacer quien ve todas las empresas (datos compartidos, como los tramos de ley).
+    public static function exigirTodasLasEmpresas($mensaje = 'Esta acción afecta a todas las empresas y tu usuario está limitado a algunas.') {
+        if (!self::logueado()) {
+            self::denegar('Inicia sesión para continuar.', 401);
+        }
+        if (self::limitadoPorEmpresa()) {
+            self::denegar($mensaje);
+        }
+    }
+
     // Usuario cuyas únicas acciones son las del portal del enfermero (no entra a la consola de coordinación).
     public static function esSoloPortal() {
         $p = self::perm();
@@ -103,6 +242,7 @@ class Permisos {
             'admin'     => !empty($p['admin']),
             'acciones'  => (object)$p['acciones'],
             'servicios' => $p['servicios'],
+            'empresas'  => self::empresasPermitidas(),
         ];
     }
 
@@ -179,7 +319,16 @@ class Permisos {
         $admin = ($codigoRol === 'ADMIN');
         $acciones = [];
         $servicios = [];
+        $empresas = [];
         $version = 0;
+
+        // Alcance por empresa (migración 2026-12-01). Sin la tabla nadie queda limitado.
+        if (!$admin && self::tablaEmpresasLista($pdo)) {
+            $e = $pdo->prepare("SELECT IdEmpresa FROM usuario_empresa WHERE IdUsuario = :u ORDER BY IdEmpresa");
+            $e->bindValue(':u', (int)$idUsuario, PDO::PARAM_INT);
+            $e->execute();
+            $empresas = array_map('intval', $e->fetchAll(PDO::FETCH_COLUMN));
+        }
 
         if (self::tablasListas($pdo)) {
             $a = $pdo->prepare("SELECT CodigoAccion, Alcance FROM rol_accion WHERE IdRol = :r");
@@ -215,12 +364,20 @@ class Permisos {
             }
         }
 
+        // Limitado por empresa: turnos en solo lectura y sin cambiar catálogos comunes (PermisosCatalogo::accionesSinLimiteEmpresa).
+        if ($empresas) {
+            foreach (PermisosCatalogo::accionesSinLimiteEmpresa() as $codigo) {
+                unset($acciones[$codigo]);
+            }
+        }
+
         return [
             'uid'       => (int)$idUsuario,
             'codigoRol' => $codigoRol,
             'admin'     => $admin,
             'acciones'  => $acciones,
             'servicios' => $servicios,
+            'empresas'  => $empresas,
             'version'   => $version,
             'chk'       => time(),
         ];
@@ -233,8 +390,9 @@ class Permisos {
     }
 
     // Ids de usuario que tienen la acción para ese servicio (para decidir a quién notificar).
-    // Sin $idServicio solo cuentan quienes la tienen para todos los servicios.
-    public static function usuariosConAccion($pdo, $codigo, $idServicio = null, $incluirAdmin = false) {
+    // Sin $idServicio solo cuentan quienes la tienen para todos los servicios. Con $idEmpresa se descartan los usuarios
+    // limitados a otras empresas (los que no tienen empresas asignadas ven todas y sí cuentan).
+    public static function usuariosConAccion($pdo, $codigo, $idServicio = null, $incluirAdmin = false, $idEmpresa = null) {
         $ids = [];
         $idServicio = ($idServicio === null || $idServicio === '') ? null : (int)$idServicio;
         if (!self::tablasListas($pdo)) return [];
@@ -268,6 +426,14 @@ class Permisos {
         foreach ($cand as $uid => $alcance) {
             if ($alcance === 'todos' || !PermisosCatalogo::admiteServicio($codigo)) { $ids[$uid] = true; }
             elseif ($idServicio !== null && isset($coordina[$uid])) { $ids[$uid] = true; }
+        }
+
+        if ($idEmpresa !== null && $idEmpresa !== '' && $ids && self::tablaEmpresasLista($pdo)) {
+            // Usuarios limitados por empresa que NO incluyen esta: no se les avisa.
+            $q = $pdo->prepare("SELECT IdUsuario FROM usuario_empresa GROUP BY IdUsuario HAVING SUM(IdEmpresa = :e) = 0");
+            $q->bindValue(':e', (int)$idEmpresa, PDO::PARAM_INT);
+            $q->execute();
+            foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $uid) { unset($ids[(int)$uid]); }
         }
 
         if ($incluirAdmin) {
@@ -313,6 +479,19 @@ class Permisos {
         return self::$tablasListas;
     }
 
+    // ¿Existe la tabla usuario_empresa (migración 2026-12-01)?
+    public static function tablaEmpresasLista($pdo) {
+        if (self::$tablaEmpresas === null) {
+            try {
+                $r = $pdo->query("SHOW TABLES LIKE 'usuario_empresa'");
+                self::$tablaEmpresas = $r && $r->fetchColumn() !== false;
+            } catch (PDOException $e) {
+                self::$tablaEmpresas = false;
+            }
+        }
+        return self::$tablaEmpresas;
+    }
+
     private static function versionActual($pdo) {
         try {
             $v = $pdo->query("SELECT Valor FROM enfermeria_parametro WHERE Clave = 'PERMISOS_VERSION'")->fetchColumn();
@@ -334,7 +513,8 @@ class Permisos {
         $uid = (int)($_SESSION['IdUsuario'] ?? 0);
         if ($uid === 0) return null;
         $p = $_SESSION['perm'] ?? null;
-        if (!is_array($p) || (int)($p['uid'] ?? 0) !== $uid) {
+        // Sin 'empresas': sesión abierta antes del alcance por empresa; se recalcula para no dejarla sin límite.
+        if (!is_array($p) || (int)($p['uid'] ?? 0) !== $uid || !array_key_exists('empresas', $p)) {
             return self::recargar($uid);
         }
         if (time() - (int)$p['chk'] >= self::REVISAR_CADA) {

@@ -57,8 +57,46 @@ $TipoContrato  = htmlspecialchars($TipoContrato);
 $IdPerfil  = htmlspecialchars($IdPerfil);
 $IdServicio  = htmlspecialchars($IdServicio);
 
-
-
+// Crear, editar y eliminar personas (2026-12-01; antes no pedían ni sesión). Lo usan la consola de enfermería y el
+// módulo de médicos (Asignar.js). Personal de enfermería (especialidad 149): exige "Gestionar enfermeros". Médicos:
+// basta una sesión que no sea de enfermero o auxiliar. Un usuario limitado por empresa solo toca personas de sus
+// empresas y no puede pasarlas a otra; se valida la empresa ya resuelta por la regla de contratos (un contrato
+// Planta siempre va a la empresa de planta, diga lo que diga el formulario).
+if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
+    include_once("guardia_nomina.php");
+    exigirSesionSinEnfermeria();
+    $idPersonaGuardia = (int)($_POST['IdMedico'] ?? 0);
+    $especialidadActual = null;
+    if ($option != 'Ingresar') {
+        $qEsp = $conexion->prepare("SELECT IdEspecialidadMedico FROM medico WHERE IdMedico = :m");
+        $qEsp->bindValue(':m', $idPersonaGuardia, PDO::PARAM_INT);
+        $qEsp->execute();
+        $v = $qEsp->fetchColumn();
+        $especialidadActual = $v === false ? null : (int)$v;
+    }
+    $esEnfermeria = (int)($_POST['IdEspecialidadMedico'] ?? 0) === 149 || $especialidadActual === 149;
+    if ($esEnfermeria) {
+        Permisos::exigirGlobal('enfermeros.gestionar', 'No tienes permiso para gestionar el personal de enfermería.');
+    }
+    if (Permisos::limitadoPorEmpresa()) {
+        if ($option != 'Ingresar') {
+            Permisos::exigirEmpresaDePersona($conexion, $idPersonaGuardia);
+        }
+        if ($option != 'Eliminar') {
+            include_once("../Modelo/ReglaContrato.php");
+            try {
+                $empresaResuelta = ReglaContrato::resolver($conexion, $_POST['IdEmpresa'] ?? '', $_POST['TipoContrato'] ?? '');
+            } catch (Throwable $e) {
+                $empresaResuelta = false; // dato inválido: el modelo responde con el mensaje de la regla
+            }
+            if (is_array($empresaResuelta)) {
+                Permisos::exigirEmpresa($empresaResuelta['IdEmpresa'], 'Solo puedes registrar personal en las empresas a tu cargo (un contrato Planta pertenece a la empresa de planta).');
+            } elseif ($empresaResuelta === null && $option == 'Ingresar') {
+                Permisos::denegar('Indica la empresa y el contrato: solo puedes registrar personal de las empresas a tu cargo.');
+            }
+        }
+    }
+}
 
 $objetoMedico = new Medico($conexion, $IdMedico, $NombreMedico, $DocumentoMedico, $Correomedico, $TelefonoMedico, $IdEspecialidadMedico, $SueldoBaseMedico, $IdAreaMedico, $EstadoMedico, $IdEmpresa, $TipoContrato, $IdPerfil, $IdServicio);
 switch ($option) {
@@ -69,19 +107,27 @@ switch ($option) {
         echo json_encode($objetoMedico->modificar($ServiciosApoyo));
         break;
     case "ListarEnfermeros":
-        // Devuelve documento, correo y sueldo de todo el personal de enfermería.
+    case "ListarEnfermerosApi":
+        // Devuelve documento, correo y sueldo de todo el personal de enfermería. ListarEnfermerosApi era la misma lista
+        // sin pedir sesión; desde 2026-12-01 exige lo mismo (capturar_fuentes.py del optimizador manda la cookie de
+        // sesión en TURNOS_ORIGEN_COOKIE).
         include_once("guardia_nomina.php");
         exigirRolCoordinacionONomina();
-        echo json_encode($objetoMedico->listarEnfermeros());
-        break;
-    case "ListarEnfermerosApi":
-        echo json_encode($objetoMedico->listarEnfermeros());
+        // Usuario limitado por empresa: solo el personal de sus empresas (la empresa viene anidada en cada persona).
+        $enfermeros = $objetoMedico->listarEnfermeros();
+        if (Permisos::limitadoPorEmpresa()) {
+            $enfermeros = array_values(array_filter($enfermeros, function ($p) {
+                return Permisos::puedeEmpresa($p['Empresa']['IdEmpresa'] ?? null);
+            }));
+        }
+        echo json_encode($enfermeros);
         break;
     case "ListarEnfermeroPorId":
         include_once("guardia_nomina.php");
         exigirRolCoordinacionONomina();
         $id = (isset($_GET["IdMedico"]) ? $_GET["IdMedico"] : (isset($_POST["IdMedico"]) ? $_POST["IdMedico"] : ''));
         if ($id != '') {
+            Permisos::exigirEmpresaDePersona($conexion, $id);
             $objetoMedico->_set('_IdMedico', $id);
             echo json_encode($objetoMedico->ListarEnfermeroPorId());
         } else {
@@ -116,6 +162,7 @@ switch ($option) {
         exigirSesionSinEnfermeria();
         $id = $_GET['IdMedico'];
         if ($id != '') {
+            Permisos::exigirEmpresaDePersona($conexion, $id);
             $objetoMedico->_set('_IdMedico', $id);
             $resultado = $objetoMedico->ListarEnfermeroPorId();
             echo json_encode($resultado);

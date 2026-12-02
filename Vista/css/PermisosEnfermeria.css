@@ -34,6 +34,12 @@
 }
 #permisos-content .pe-grupo-cab a { color: var(--accent-color); text-decoration: none; }
 #permisos-content .pe-cab-cols { display: flex; gap: 12px; color: var(--text-secondary); font-size: 12px; }
+/* Alcance por empresa del usuario: gris = todas; ámbar = limitado a algunas. */
+#permisos-content .pe-emp-estado {
+    font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 12px;
+    border: 1px solid var(--card-border); color: var(--text-secondary);
+}
+#permisos-content .pe-emp-estado.limitado { border-color: #b45309; color: #b45309; }
 #permisos-content .pe-cab-cols span:first-child { width: 110px; text-align: center; }
 #permisos-content .pe-cab-cols span:last-child { width: 240px; }
 

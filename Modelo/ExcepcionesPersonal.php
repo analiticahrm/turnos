@@ -151,7 +151,8 @@ class ExcepcionesPersonal {
         $stmt = $this->_conexion->prepare("SELECT
             e.*,
             m.NombreMedico,
-            f.DescripcionPerfil
+            f.DescripcionPerfil,
+            (SELECT ee.IdEmpresa FROM empresaenfermero ee WHERE ee.IdMedico = e.IdPersonal ORDER BY ee.IdEmpEnf DESC LIMIT 1) AS IdEmpresa
             FROM excepcionespersonal e
             LEFT JOIN medico m ON e.IdPersonal = m.IdMedico
             LEFT JOIN perfilenfermero b ON m.IdMedico = b.IdMedico

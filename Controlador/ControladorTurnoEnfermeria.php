@@ -15,6 +15,9 @@ $option = $_GET["Accion"] ?? '';
 if($option != 'ListarPorMesApi'){
     include_once("guardia_coordinacion.php");
 }
+// ListarPorMesApi sigue abierto sin sesión (lo usa el optimizador); Permisos solo se usa para limitar por empresa a
+// quien sí tiene sesión con empresas asignadas.
+require_once("../Modelo/Permisos.php");
 
 
 // Ingresar / Actualizar / Eliminar / ObtenerPorId no tienen ningún cliente (la pantalla solo usa Asignar y
@@ -57,6 +60,8 @@ switch ($option) {
             denegarServicio('No tienes permiso para editar turnos.');
             break;
         }
+        // Usuario limitado por empresa: solo turnos de su personal (aunque vea los de todas las empresas).
+        Permisos::exigirTurnoDeSuPersonal($conexion, $idEnfPer);
         // Coordinador de servicio: solo los servicios que coordina. El servicio efectivo se resuelve en el servidor
         // (el pedido o, si viene vacío, el principal del enfermero); nunca se confía en lo que diga el cliente.
         $permisoEditar = Permisos::serviciosPermitidos('turnos.editar');
@@ -125,8 +130,16 @@ switch ($option) {
             echo json_encode(["success" => false, "message" => "El rango no puede superar 62 días"]);
             break;
         }
+        $grilla = $objetoTurnoEnf->listarGrilla($idServicio, $desde, $hasta);
+        // Usuario limitado por empresa: solo las filas de su personal, salvo que tenga "Ver turnos de todas las empresas".
+        // En los dos casos queda en solo lectura (no tiene turnos.editar).
+        if (Permisos::limitadoPorEmpresaEnTurnos()) {
+            $grilla['enfermeros'] = Permisos::filtrarPorEmpresa($grilla['enfermeros']);
+            $grilla['sinPerfil'] = Permisos::filtrarPorEmpresaDePersona($conexion, $grilla['sinPerfil']);
+            $grilla['empresas'] = Permisos::empresasPermitidas();
+        }
         // JSON_INVALID_UTF8_SUBSTITUTE: un nombre con bytes heredados de la carga inicial no debe dejar la pantalla en blanco.
-        echo json_encode($objetoTurnoEnf->listarGrilla($idServicio, $desde, $hasta), JSON_INVALID_UTF8_SUBSTITUTE);
+        echo json_encode($grilla, JSON_INVALID_UTF8_SUBSTITUTE);
         break;
 
     case "ListarPorMesApi":
@@ -145,7 +158,13 @@ switch ($option) {
             break;
         }
 
+        // Sin filtro de servicio (la variable no estaba definida y equivalía a null: todos los servicios).
+        $serviciosMes = null;
         $turnosMes = $objetoTurnoEnf->listarPorMes((int)$anio, (int)$mes, $serviciosMes);
+        // Con sesión limitada por empresa, solo los turnos de su personal. Sin sesión no cambia nada.
+        if (Permisos::limitadoPorEmpresaEnTurnos()) {
+            $turnosMes = Permisos::filtrarPorEmpresaDePersona($conexion, $turnosMes);
+        }
         echo json_encode(["success" => true, "mes" => (int)$mes, "anio" => (int)$anio, "total" => count($turnosMes), "turnos" => $turnosMes], JSON_INVALID_UTF8_SUBSTITUTE);
         break;
 

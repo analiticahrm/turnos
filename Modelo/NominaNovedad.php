@@ -42,7 +42,8 @@ class NominaNovedad {
 
     function listar($anio, $mes, $idMedico = null) {
         $sql = "SELECT n.IdNovedad, n.IdMedico, m.NombreMedico, m.DocumentoMedico, n.Anio, n.Mes, n.Tipo, n.Concepto, n.Categoria,
-                n.Dias, n.Horas, n.Valor, n.Porcentaje, n.Observaciones
+                n.Dias, n.Horas, n.Valor, n.Porcentaje, n.Observaciones,
+                (SELECT ee.IdEmpresa FROM empresaenfermero ee WHERE ee.IdMedico = n.IdMedico ORDER BY ee.IdEmpEnf DESC LIMIT 1) AS IdEmpresa
             FROM nomina_novedad n INNER JOIN medico m ON m.IdMedico = n.IdMedico
             WHERE n.Anio = :a AND n.Mes = :m";
         if ($idMedico) {

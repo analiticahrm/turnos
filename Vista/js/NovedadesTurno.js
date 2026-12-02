@@ -74,7 +74,11 @@
         return r.isConfirmed ? r.value : null;
     }
 
-    // Lista los apoyos del servicio con su disponibilidad. Devuelve { idEnfPer: '' } (sin reemplazo) | { idEnfPer: n } | null.
+    function normalizar(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+
+    // Lista el personal del servicio y de apoyo con su disponibilidad (el servidor ya los ordena: primero quienes pueden
+    // cubrir y los del mismo perfil). Tiene buscador y "Solo disponibles".
+    // Devuelve { idEnfPer: '' } (sin reemplazo) | { idEnfPer: n } | null.
     async function elegirCobertura(o, titulo, textoBoton, permitirSin) {
         Swal.fire({ title: 'Buscando quién puede cubrir…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
         let r;
@@ -86,19 +90,46 @@
             return null;
         }
         const cand = r.candidatos;
-        let html = '<div class="nv-wrap">' + contexto(o) + '<p>Estos son los enfermeros de <b>apoyo</b> del servicio:</p><div class="nv-cands">';
-        if (!cand.length) html += '<p class="nv-vacio">Este servicio no tiene enfermeros de apoyo asignados.</p>';
+        const libres = cand.filter(c => c.disponible).length;
+        let html = '<div class="nv-wrap">' + contexto(o) +
+            '<p>Personal del servicio y de apoyo: <b>' + libres + '</b> de ' + cand.length + ' pueden cubrir.</p>' +
+            '<div class="nv-filtro"><input type="search" class="nv-buscar" id="nv-buscar" placeholder="Buscar por nombre o perfil…" autocomplete="off">' +
+            '<label class="nv-solo"><input type="checkbox" id="nv-solo-libres" checked> Solo disponibles</label></div>' +
+            '<div class="nv-cands" id="nv-cands">';
+        if (!cand.length) html += '<p class="nv-vacio">Este servicio no tiene personal ni apoyos asignados.</p>';
         cand.forEach(c => {
-            html += '<label class="nv-cand' + (c.disponible ? '' : ' nv-no') + '"><input type="radio" name="nv-cub" value="' + c.IdEnfPer + '"' + (c.disponible ? '' : ' disabled') + '>' +
-                '<span><b>' + esc(c.Nombre) + '</b><small>' + esc(c.Perfil || '') + ' · ' + c.turnosMes + ' turnos · ' + Math.round(c.horasMes) + ' h · ' + c.nochesMes + ' noches en el mes</small>' +
+            const origen = c.Origen === 'apoyo' ? '<span class="nv-origen nv-origen-apoyo">Apoyo</span>' : '<span class="nv-origen">Del servicio</span>';
+            html += '<label class="nv-cand' + (c.disponible ? '' : ' nv-no') + '" data-busca="' + esc(normalizar(c.Nombre + ' ' + (c.Perfil || ''))) + '" data-libre="' + (c.disponible ? '1' : '0') + '">' +
+                '<input type="radio" name="nv-cub" value="' + c.IdEnfPer + '"' + (c.disponible ? '' : ' disabled') + '>' +
+                '<span><b>' + esc(c.Nombre) + '</b> ' + origen + '<small>' + esc(c.Perfil || '') + ' · ' + c.turnosMes + ' turnos · ' + Math.round(c.horasMes) + ' h · ' + c.nochesMes + ' noches en el mes</small>' +
                 (c.disponible ? '' : '<small class="nv-razon">' + esc(c.razon) + '</small>') + '</span></label>';
         });
+        html += '<p class="nv-vacio" id="nv-sin-resultados" hidden>Nadie coincide con la búsqueda.</p>';
         if (permitirSin) {
-            html += '<label class="nv-cand"><input type="radio" name="nv-cub" value=""><span><b>Sin reemplazo por ahora</b><small>El sello queda y podrás asignar la cobertura después.</small></span></label>';
+            html += '<label class="nv-cand nv-sin" data-fijo="1"><input type="radio" name="nv-cub" value=""><span><b>Sin reemplazo por ahora</b><small>El sello queda y podrás asignar la cobertura después.</small></span></label>';
         }
         html += '</div></div>';
+        // Filtra la lista por texto y disponibilidad (la opción "Sin reemplazo" siempre se ve).
+        const filtrar = () => {
+            const q = normalizar(document.getElementById('nv-buscar').value.trim());
+            const soloLibres = document.getElementById('nv-solo-libres').checked;
+            let visibles = 0;
+            document.querySelectorAll('#nv-cands .nv-cand').forEach(el => {
+                if (el.dataset.fijo) return;
+                const ver = (!q || el.dataset.busca.indexOf(q) !== -1) && (!soloLibres || el.dataset.libre === '1');
+                el.hidden = !ver;
+                if (ver) visibles++;
+            });
+            document.getElementById('nv-sin-resultados').hidden = visibles > 0 || !cand.length;
+        };
         const res = await Swal.fire({
-            title: titulo, html: html, showCancelButton: true, confirmButtonText: textoBoton, cancelButtonText: 'Cancelar', focusConfirm: false, width: 560,
+            title: titulo, html: html, showCancelButton: true, confirmButtonText: textoBoton, cancelButtonText: 'Cancelar', focusConfirm: false, width: 600,
+            didOpen: () => {
+                document.getElementById('nv-buscar').addEventListener('input', filtrar);
+                document.getElementById('nv-solo-libres').addEventListener('change', filtrar);
+                filtrar();
+                document.getElementById('nv-buscar').focus();
+            },
             preConfirm: () => {
                 const sel = document.querySelector('input[name="nv-cub"]:checked');
                 if (!sel) { Swal.showValidationMessage('Elige quién cubre el turno'); return false; }

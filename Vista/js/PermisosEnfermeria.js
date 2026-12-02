@@ -235,6 +235,8 @@
             Object.keys(r.overrides || {}).forEach(function (k) { E.ov[k] = r.overrides[k]; });
             E.srv = {};
             (r.servicios || []).forEach(function (s) { E.srv[s] = true; });
+            E.emp = {};
+            (r.empresas || []).forEach(function (e) { E.emp[e] = true; });
             E.sucioU = false;
             pintarResultados();
             pintarUsuario();
@@ -250,6 +252,7 @@
             cont.innerHTML = h + '<p class="vacio">Es administrador: tiene todos los permisos y no admite excepciones.</p>';
             return;
         }
+        h += pintarEmpresasUsuario();
         h += '<div class="pe-grupo"><div class="pe-grupo-cab"><b>Servicios que coordina</b></div><p class="pe-nota">Se usan en las acciones con alcance “Solo sus servicios”. Un coordinador de servicio solo ve y aprueba lo de estos servicios.</p><div class="pe-servicios">' +
             E.cat.servicios.map(function (s) {
                 return '<label class="pe-chk pe-chk-srv"><input type="checkbox" data-pe-srv="' + s.IdServicio + '"' + (E.srv[s.IdServicio] ? ' checked' : '') + '><span>' + esc(s.NombreServicio) + '</span></label>';
@@ -277,11 +280,46 @@
         cont.innerHTML = h;
     }
 
+    // Empresas cuyo personal y nómina ve el usuario. Ninguna marcada = todas (como antes de existir esta opción).
+    function pintarEmpresasUsuario() {
+        var empresas = E.cat.empresas || [];
+        if (!empresas.length) return '';
+        var lista = Object.keys(E.emp).filter(function (k) { return E.emp[k]; });
+        var nombres = empresas.filter(function (e) { return E.emp[e.IdEmpresa]; }).map(function (e) { return e.NombreEmpresa; });
+        var estado = lista.length
+            ? '<span class="pe-emp-estado limitado">Solo ve: ' + esc(nombres.join(', ')) + '</span>'
+            : '<span class="pe-emp-estado">Ve todas las empresas</span>';
+        var listo = !!E.cat.alcanceEmpresas;
+        return '<div class="pe-grupo"><div class="pe-grupo-cab"><b>Empresas que puede ver</b>' + estado + '</div>' +
+            '<p class="pe-nota">' + (listo
+                ? 'Si no marcas ninguna, ve la nómina, el personal y los turnos de todas las empresas. Si marcas alguna, solo ve los de las empresas marcadas (p. ej. Talento Humano de la temporal solo con su empresa), ' +
+                  'edita turnos y registra novedades (si su rol lo permite) solo de su personal, y no genera turnos, no confirma ni reabre cuadros, no resuelve cambios de turno ni cambia lo que es común a todas: servicios, perfiles, tipos de turno, esquemas, parámetros de enfermería, tramos de ley y festivos. Esto aplica aunque su rol tenga esos permisos. ' +
+                  'Para que vea los turnos de todas las empresas (sin dejar de ver solo su nómina y su personal), permítele abajo «Ver turnos de todas las empresas». ' +
+                  'Para que al cubrir una novedad pueda elegir personal de otras empresas, permítele «Cubrir con personal de otras empresas».'
+                : 'Falta aplicar en la base de datos la migración <b>2026-12-01_usuario_empresa.sql</b>; mientras tanto nadie queda limitado por empresa.') + '</p>' +
+            '<div class="pe-servicios">' +
+            empresas.map(function (e) {
+                return '<label class="pe-chk pe-chk-srv"><input type="checkbox" data-pe-emp="' + e.IdEmpresa + '"' + (E.emp[e.IdEmpresa] ? ' checked' : '') + (listo ? '' : ' disabled') + '><span>' + esc(e.NombreEmpresa) + (String(e.IdEstado) === '1' ? '' : ' (inactiva)') + '</span></label>';
+            }).join('') + '</div></div>';
+    }
+
+    function refrescarEstadoEmpresas() {
+        var cab = raiz().querySelector('.pe-emp-estado');
+        if (!cab) return;
+        var nombres = (E.cat.empresas || []).filter(function (e) { return E.emp[e.IdEmpresa]; }).map(function (e) { return e.NombreEmpresa; });
+        cab.className = 'pe-emp-estado' + (nombres.length ? ' limitado' : '');
+        cab.textContent = nombres.length ? 'Solo ve: ' + nombres.join(', ') : 'Ve todas las empresas';
+    }
+
     function guardarUsuario() {
         var b = document.getElementById('pe-guardar-usuario');
         if (b) b.disabled = true;
         var servicios = Object.keys(E.srv).filter(function (k) { return E.srv[k]; }).map(Number);
-        pedir('GuardarPermisosUsuario', { IdUsuario: E.userSel, Overrides: JSON.stringify(E.ov), Servicios: JSON.stringify(servicios) }, true).then(function (r) {
+        var datos = { IdUsuario: E.userSel, Overrides: JSON.stringify(E.ov), Servicios: JSON.stringify(servicios) };
+        if (E.cat.alcanceEmpresas) {
+            datos.Empresas = JSON.stringify(Object.keys(E.emp).filter(function (k) { return E.emp[k]; }).map(Number));
+        }
+        pedir('GuardarPermisosUsuario', datos, true).then(function (r) {
             if (r.success) { E.sucioU = false; aviso('success', 'Permisos guardados', 'Se aplican en unos segundos a las sesiones abiertas.'); }
             else { if (b) b.disabled = false; aviso('error', 'No se pudo guardar', r.message); }
         });
@@ -362,6 +400,8 @@
         if (alc) { if (E.mapa[alc]) E.mapa[alc] = el.value; marcarSucioRol(); return; }
         var srv = el.getAttribute && el.getAttribute('data-pe-srv');
         if (srv) { E.srv[srv] = el.checked; marcarSucioUsuario(); return; }
+        var emp = el.getAttribute && el.getAttribute('data-pe-emp');
+        if (emp) { E.emp[emp] = el.checked; refrescarEstadoEmpresas(); marcarSucioUsuario(); return; }
         var ov = el.getAttribute && el.getAttribute('data-pe-ov');
         if (ov) {
             if (el.value === 'heredar') delete E.ov[ov];

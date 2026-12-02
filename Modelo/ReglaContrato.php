@@ -98,6 +98,7 @@ class ReglaContrato {
                     'Documento' => $f['DocumentoMedico'],
                     'Nombre' => $f['NombreMedico'],
                     'Activo' => (int)$f['EstadoMedico'] === 1,
+                    'IdEmpresa' => (int)$f['IdEmpresa'],
                     'Empresa' => $empresa,
                     'Contrato' => $nombres[$tipo] ?? (string)$tipo,
                     'Problema' => $problema,

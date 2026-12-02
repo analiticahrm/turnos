@@ -527,6 +527,14 @@
   }
 
   // ¿Puede esta persona hacer la acción? Solo decide qué botones se muestran: el servidor lo vuelve a exigir.
+  // Lo que dice la sesión, sin tener en cuenta la vista «Turnos reales».
+  function permisoSesion(accion) {
+    return !!(
+      E.permisos &&
+      (E.permisos.admin || (E.permisos.acciones && E.permisos.acciones[accion]))
+    );
+  }
+
   function puede(accion) {
     if (
       E.real &&
@@ -539,6 +547,18 @@
       E.permisos &&
       (E.permisos.admin || (E.permisos.acciones && E.permisos.acciones[accion]))
     );
+  }
+
+  // Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): solo edita a su personal, aunque con
+  // "Ver turnos de todas las empresas" vea las demás filas. Sin límite (o sin sesión leída) toda fila es suya.
+  function deMiEmpresa(e) {
+    if (!E.permisos || !Array.isArray(E.permisos.empresas)) return true;
+    return !!e && E.permisos.empresas.map(Number).indexOf(Number(e.IdEmpresa)) !== -1;
+  }
+
+  // ¿Puede darle a esta persona un turno ajeno (cobertura de una novedad o turno movido desde otra persona)?
+  function puedeRecibirCobertura(e) {
+    return deMiEmpresa(e) || permisoSesion("turnos.cubrir_otras_empresas");
   }
 
   // Servicio desde el que se edita la fila: el elegido en el filtro o, viendo todos, el principal de la persona.
@@ -715,14 +735,36 @@
       : E.servicio === ""
         ? "Borrar los turnos en borrador del mes de todos los servicios"
         : "Borrar los turnos en borrador del mes: de este servicio o de todos";
+    // Sin permiso de generar (p. ej. un usuario limitado por empresa: generar arma el servicio completo) no se muestran.
+    // Si no se pudo leer la sesión se dejan como estaban: el servidor decide igual.
+    const sinGenerar = !!E.permisos && !permisoSesion("turnos.generar");
+    // style.display y no [hidden]: los botones de .action-buttons tienen display propio en el CSS.
+    gen.style.display = sinGenerar ? "none" : "";
+    limpiarBtn.style.display = sinGenerar ? "none" : "";
 
-    $("at-ayuda").textContent =
-      (E.vista === "tabla"
-        ? "Haz clic en una celda para elegir el turno: se guarda al instante. D/N/Supr funcionan como atajos dentro del selector."
-        : "Haz clic en un día para ver quién trabaja y editar sus turnos. Cada punto es un enfermero; el anillo es el turno de noche.") +
-      (E.real
-        ? " Estás en «Turnos reales»: cada turno aparece en quien lo cobra (el cambio no mueve el pago). Solo lectura."
-        : " El símbolo ⇄ marca un turno intercambiado: aquí aparece en quien lo trabaja.");
+    // Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): edita (si su rol lo permite) solo a su
+    // personal; con "Ver turnos de todas las empresas" ve las demás filas en solo lectura.
+    const limitado = !!(E.permisos && Array.isArray(E.permisos.empresas));
+    const veTodas = limitado && permisoSesion("turnos.ver_todas_empresas");
+    const soloConsulta = !!E.permisos && !permisoSesion("turnos.editar");
+    $("at-ayuda").textContent = soloConsulta
+      ? (veTodas
+          ? "Solo lectura: ves los turnos de todas las empresas (la nómina y el personal, solo de las tuyas). Para cambiarlos, pide a coordinación de enfermería."
+          : limitado
+            ? "Solo lectura: ves los turnos del personal de las empresas a tu cargo. Para cambiarlos, pide a coordinación de enfermería."
+            : "Solo lectura: tu usuario no tiene permiso para editar turnos.") +
+        " El símbolo ⇄ marca un turno intercambiado."
+      : (limitado
+          ? "Editas solo los turnos del personal de tu empresa" +
+            (veTodas ? " (las filas de otras empresas son de solo lectura)" : "") +
+            (permisoSesion("turnos.cubrir_otras_empresas") ? "; para cubrir novedades puedes elegir personal de cualquier empresa. " : "; para cubrir novedades eliges personal de tu empresa. ")
+          : "") +
+        (E.vista === "tabla"
+          ? "Haz clic en una celda para elegir el turno: se guarda al instante. D/N/Supr funcionan como atajos dentro del selector."
+          : "Haz clic en un día para ver quién trabaja y editar sus turnos. Cada punto es un enfermero; el anillo es el turno de noche.") +
+        (E.real
+          ? " Estás en «Turnos reales»: cada turno aparece en quien lo cobra (el cambio no mueve el pago). Solo lectura."
+          : " El símbolo ⇄ marca un turno intercambiado: aquí aparece en quien lo trabaja.");
 
     renderPerfiles();
   }
@@ -970,7 +1012,7 @@
         esc(t.IdTipoTurno) +
         '"';
       // Se puede arrastrar a otra celda (otra persona u otro día) con permiso de edición; los turnos de otro servicio no.
-      if (!ajeno && !t.IdCambioTurno && puede("turnos.editar"))
+      if (!ajeno && !t.IdCambioTurno && puede("turnos.editar") && deMiEmpresa(e))
         arrastrable = ' draggable="true"';
     }
     return (
@@ -1286,7 +1328,21 @@
   }
 
   // Vista "Turnos reales": solo se consulta. Avisa y devuelve true si se intentó editar.
+  // Sin permiso de editar ni de registrar novedades (p. ej. un usuario limitado por empresa): la pantalla solo consulta.
+  // Si no se pudo leer la sesión no se asume nada (el servidor decide igual).
+  function sinEdicion() {
+    return !!E.permisos && !permisoSesion("turnos.editar") && !permisoSesion("turnos.novedad");
+  }
+
+  // También en solo lectura por permisos: no se abre el selector.
   function soloLectura() {
+    if (sinEdicion()) {
+      toast(
+        "info",
+        "Solo lectura: tu usuario puede consultar estos turnos pero no cambiarlos."
+      );
+      return true;
+    }
     if (!E.real) return false;
     toast(
       "error",
@@ -1392,8 +1448,21 @@
       idTurno: t ? t.IdTurnoEnfermeria : null,
       ajeno: esAjeno(e, t),
       servicioAjeno: t ? t.NombreServicioTurno : "",
-      sello: t && t.CodigoNovedad ? t.CodigoNovedad : null
+      sello: t && t.CodigoNovedad ? t.CodigoNovedad : null,
+      otraEmpresa: !deMiEmpresa(e)
     };
+  }
+
+  // Fila de otra empresa (usuario limitado que ve todas): avisa y devuelve true para no abrir el selector.
+  function filaDeOtraEmpresa(ctx) {
+    if (!ctx || !ctx.otraEmpresa) return false;
+    cerrarSelector();
+    toast(
+      "info",
+      ctx.nombre +
+        " no es del personal de tu empresa: sus turnos son de solo lectura para ti."
+    );
+    return true;
   }
 
   // ---------------------------------------------------------------- guardar un turno
@@ -1601,8 +1670,8 @@
       por: t.NovedadPor,
       fechaNovedad: t.NovedadFecha,
       cubre: t.NombreCubre || "",
-      puedeCobertura: puede("turnos.novedad"),
-      puedeRevertir: puede("turnos.novedad_revertir")
+      puedeCobertura: puede("turnos.novedad") && deMiEmpresa(e),
+      puedeRevertir: puede("turnos.novedad_revertir") && deMiEmpresa(e)
     });
     if (hecho) cargar();
   }
@@ -2029,8 +2098,9 @@
       (E.servicio === "" ? " · " + esc(e.NombreServicio) : "") +
       "</small></div>" +
       '<div class="cal-chips">' +
-      chips +
-      quitar +
+      (sinEdicion() || !deMiEmpresa(e)
+        ? (t && E.tipoPorId[t.IdTipoTurno] ? chipTipo(E.tipoPorId[t.IdTipoTurno]) : "") // solo lectura: solo su turno
+        : chips + quitar) +
       "</div></div>"
     );
   }
@@ -2126,7 +2196,7 @@
       sinTurno.length +
       "</span>" +
       "<small>" +
-      (E.sinAbierto ? "" : "Desplegar para asignar") +
+      (E.sinAbierto ? "" : sinEdicion() ? "Desplegar para ver" : "Desplegar para asignar") +
       "</small></button>";
     if (E.sinAbierto) {
       html +=
@@ -2176,6 +2246,9 @@
       " " +
       d.getFullYear() +
       (E.festivos[f] ? " · " + E.festivos[f] : "");
+    // Solo lectura: sin el botón "+" para agregar a alguien a este día.
+    const agregar = document.querySelector('[data-at-act="dia-agregar"]');
+    if (agregar) agregar.style.display = sinEdicion() ? "none" : "";
     const cuerpo = $("cal-dia-cuerpo");
     const buscaba = buscabaEnSin();
     const scroll = cuerpo.scrollTop;
@@ -2285,6 +2358,8 @@
       return false;
     if (eDest.dias[td.dataset.fecha]) return false;
     if (servicioContexto(eDest) !== servicioContexto(eOrig)) return false;
+    // Pasar el turno a otra persona es como darle la cobertura: de otra empresa solo con permiso.
+    if (String(td.dataset.enf) !== String(origen.idEnfPer) && !puedeRecibirCobertura(eDest)) return false;
     if (E.pendientes[td.dataset.enf + "|" + td.dataset.fecha]) return false;
     return true;
   }
@@ -2927,6 +3002,7 @@
         abrirSello(ctx.idEnfPer, ctx.fecha);
         return;
       }
+      if (filaDeOtraEmpresa(ctx)) return;
       if (ctx) abrirSelector(celda, ctx);
       return;
     }
@@ -3064,6 +3140,7 @@
           );
           break;
         }
+        if (filaDeOtraEmpresa(ctx)) break;
         if (ctx) abrirSelector(el, ctx);
         break;
       }

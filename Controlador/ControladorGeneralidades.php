@@ -5,8 +5,33 @@ $objetoConexion = new Conexion;
 $conexion = $objetoConexion->conectar();
 
 include_once("../Modelo/Generalidades.php");
+require_once("../Modelo/Permisos.php");
 
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+
+// Reglas de generación por empresa. Cambiarlas exige "Gestionar generalidades" (antes no pedía ni sesión). Leer
+// sigue abierto (lo usa capturar_fuentes.py del optimizador), pero un usuario limitado por empresa solo ve y cambia
+// las de sus empresas.
+if ($option == 'Ingresar' || $option == 'Actualizar' || $option == 'Eliminar') {
+    Permisos::exigirGlobal('generalidades.gestionar', 'No tienes permiso para cambiar las reglas de generación.');
+}
+if (Permisos::limitadoPorEmpresa()) {
+    $idGenGuardia = (int)($_POST['IdGeneralidades'] ?? ($_GET['IdGeneralidades'] ?? 0));
+    if ($idGenGuardia > 0 && in_array($option, ['Actualizar', 'Eliminar', 'ListarPorId', 'ListarPorIdGet'], true)) {
+        $q = $conexion->prepare("SELECT IdEmpresa FROM generalidades WHERE IdGeneralidades = :g");
+        $q->bindValue(':g', $idGenGuardia, PDO::PARAM_INT);
+        $q->execute();
+        $empresaGen = $q->fetchColumn();
+        if ($empresaGen !== false) Permisos::exigirEmpresa($empresaGen);
+    }
+    if ($option == 'Ingresar' || $option == 'Actualizar') {
+        Permisos::exigirEmpresa($_POST['IdEmpresa'] ?? null, 'Solo puedes cambiar las reglas de las empresas a tu cargo.');
+    }
+    if ($option == 'ListarPorEmpresa') {
+        Permisos::exigirEmpresa($_GET['IdEmpresa'] ?? null);
+    }
+}
+
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdGeneralidades = $_POST["IdGeneralidades"];
     $IdEmpresa = $_POST["IdEmpresa"];
@@ -83,7 +108,7 @@ switch ($option) {
     case "Listar":
     default:
         $resultado = $objetoGeneralidades->listar();
-        echo json_encode($resultado->fetchAll(PDO::FETCH_ASSOC));
+        echo json_encode(Permisos::filtrarPorEmpresa($resultado->fetchAll(PDO::FETCH_ASSOC)));
         break;
 }
 

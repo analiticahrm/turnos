@@ -18,3 +18,13 @@
 .nv-detalle dl div { display: flex; gap: 8px; padding: 2px 0; }
 .nv-detalle dt { width: 96px; flex: none; opacity: .7; }
 .nv-detalle dd { margin: 0; }
+
+/* Cobertura: buscador, "Solo disponibles" y origen de cada persona (del servicio o apoyo). */
+.nv-filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 0 4px; }
+.nv-buscar { flex: 1 1 220px; min-width: 0; padding: 7px 10px; border: 1px solid rgba(0, 0, 0, .2); border-radius: 8px; font-size: 14px; }
+.nv-solo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.nv-cand[hidden], .nv-vacio[hidden] { display: none !important; }
+.nv-origen { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 10px; font-size: 11px; font-weight: 600;
+  border: 1px solid rgba(0, 131, 113, .5); color: #00695c; vertical-align: 1px; }
+.nv-origen-apoyo { border-color: rgba(99, 102, 241, .5); color: #4f46e5; }
+.nv-sin { margin-top: 4px; border-style: dashed; }

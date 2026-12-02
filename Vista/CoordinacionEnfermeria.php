@@ -18,12 +18,13 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
-    <link rel="stylesheet" href="css/CoordinacionEnfermeria.css?v=9">
-    <link rel="stylesheet" href="css/AsignacionTurnos.css?v=14">
+    <link rel="stylesheet" href="css/CoordinacionEnfermeria.css?v=10">
+    <link rel="stylesheet" href="css/AsignacionTurnos.css?v=15">
     <link rel="stylesheet" href="css/MenuLateral.css?v=1">
-    <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=1">
+    <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=2">
+    <link rel="stylesheet" href="css/NominaRecargos.css?v=2">
     <link rel="stylesheet" href="css/CuadroTurnos.css?v=2">
-    <link rel="stylesheet" href="css/NovedadesTurno.css?v=1">
+    <link rel="stylesheet" href="css/NovedadesTurno.css?v=2">
     <link rel="stylesheet" href="css/BitacoraTurnos.css?v=1">
     <link rel="stylesheet" href="css/CampanaEnfermeria.css?v=2">
     <link rel="stylesheet" href="css/CambiosTurno.css?v=5">
@@ -81,9 +82,11 @@
     include_once("../Modelo/conexionPDO.php");
     $objetoConexion = new Conexion;
     $conexion = $objetoConexion->conectar();
-    $totalEnfermerosActivos = (int)$conexion->query("SELECT COUNT(*) FROM medico WHERE IdEspecialidadMedico = 149 AND (EstadoMedico = 1 OR EstadoMedico IS NULL)")->fetchColumn();
+    // Usuario limitado por empresa: los contadores cuentan solo su personal y sus empresas ('' si ve todas).
+    $totalEnfermerosActivos = (int)$conexion->query("SELECT COUNT(*) FROM medico m WHERE m.IdEspecialidadMedico = 149 AND (m.EstadoMedico = 1 OR m.EstadoMedico IS NULL)"
+        . Permisos::sqlEmpresas(Permisos::sqlEmpresaDePersona('m.IdMedico')))->fetchColumn();
     $totalServiciosActivos = (int)$conexion->query("SELECT COUNT(*) FROM servicio WHERE IdEstado = 1")->fetchColumn();
-    $totalEmpresas = (int)$conexion->query("SELECT COUNT(*) FROM empresa WHERE IdEstado = 1")->fetchColumn();
+    $totalEmpresas = (int)$conexion->query("SELECT COUNT(*) FROM empresa WHERE IdEstado = 1" . Permisos::sqlEmpresas('IdEmpresa'))->fetchColumn();
     $conexion = null;
     ?>
     <!-- Botón flotante para cambiar tema -->
@@ -387,7 +390,9 @@
                 <div class="section-header">
                     <div class="section-title">Gestión de Empresas</div>
                     <div class="action-buttons">
+                        <?php if (!Permisos::limitadoPorEmpresa()): /* limitado por empresa: no crea empresas (el servidor lo niega) */ ?>
                         <button onclick="abrirModalEmpresa()"><i class="fas fa-plus"></i> Nueva Empresa</button>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -454,6 +459,44 @@
                     <div class="section-title">Gestión de Enfermeros</div>
                     <div class="action-buttons">
                         <button onclick="abrirModalEnfermero()"><i class="fas fa-plus"></i> Nuevo Enfermero</button>
+                    </div>
+                </div>
+                <!-- Filtros de la lista (js/CoordinacionEnfermeria.js: filtrosEnfermeros*). Se suman al buscador de la tabla. -->
+                <div class="enf-filtros">
+                    <div class="form-group">
+                        <label for="enf-f-empresa">Empresa</label>
+                        <select id="enf-f-empresa" class="form-control" data-enf-filtro><option value="">Todas</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="enf-f-contrato">Tipo de contrato</label>
+                        <select id="enf-f-contrato" class="form-control" data-enf-filtro>
+                            <option value="">Todos</option>
+                            <option value="1">Planta</option>
+                            <option value="2">Temporal</option>
+                            <option value="3">OPS</option>
+                            <option value="4">Otro</option>
+                            <option value="sin">Sin contrato</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="enf-f-perfil">Cargo</label>
+                        <select id="enf-f-perfil" class="form-control" data-enf-filtro><option value="">Todos</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="enf-f-servicio">Servicio principal</label>
+                        <select id="enf-f-servicio" class="form-control" data-enf-filtro><option value="">Todos</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="enf-f-estado">Estado</label>
+                        <select id="enf-f-estado" class="form-control" data-enf-filtro>
+                            <option value="">Todos</option>
+                            <option value="1">Activos</option>
+                            <option value="0">Inactivos</option>
+                        </select>
+                    </div>
+                    <div class="enf-filtros-fin">
+                        <span id="enf-f-contador"></span>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="limpiarFiltrosEnfermeros()"><i class="fas fa-eraser"></i> Limpiar filtros</button>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -593,16 +636,18 @@
 
         <!-- Nomina de Recargos Content (antes Vista/NominaRecargos.php, standalone) -->
         <div id="nomina-recargos-content" style="<?php echo $soloNomina ? '' : 'display: none;'; ?>">
-            <div class="data-section">
+            <!-- Diseño y comportamiento: css/NominaRecargos.css y la sección "Nomina de Recargos" de js/CoordinacionEnfermeria.js -->
+            <div class="data-section nom-filtros">
                 <div class="section-header">
-                    <div class="section-title">Filtros de liquidación</div>
+                    <div class="section-title">Liquidación de recargos y horas extra</div>
                 </div>
-                <div class="form-row">
+                <p class="nom-ayuda" id="nom-ayuda-fuente"></p>
+                <div class="nom-filtros-fila">
                     <div class="form-group">
                         <label for="sel-fuente">Fuente</label>
                         <select id="sel-fuente" class="form-control" onchange="cambiarFuente()">
-                            <option value="enfermeria">Enfermería (turno_enfermeria)</option>
-                            <option value="medico">Médicos / especialidades asalariadas (turno)</option>
+                            <option value="enfermeria">Enfermería</option>
+                            <option value="medico">Médicos y otras especialidades</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -613,17 +658,15 @@
                         <label for="sel-empresa">Empresa</label>
                         <select id="sel-empresa" class="form-control"><option value="">Todas</option></select>
                     </div>
-                    <div class="form-group">
-                        <label for="fecha-inicio">Desde</label>
-                        <input type="date" id="fecha-inicio" class="form-control">
+                    <div class="form-group nom-mes">
+                        <label for="nom-mes">Mes</label>
+                        <input type="month" id="nom-mes" class="form-control">
+                        <!-- Rango del mes elegido (lo usan el cálculo y el guardado). -->
+                        <input type="hidden" id="fecha-inicio"><input type="hidden" id="fecha-fin">
                     </div>
-                    <div class="form-group">
-                        <label for="fecha-fin">Hasta</label>
-                        <input type="date" id="fecha-fin" class="form-control">
-                    </div>
-                    <div class="form-group">
+                    <div class="form-group nom-calcular">
                         <label>&nbsp;</label>
-                        <button class="btn btn-primary" onclick="calcular()">Calcular</button>
+                        <button class="btn btn-primary" id="nom-btn-calcular" onclick="calcular()"><i class="fas fa-calculator"></i> Calcular</button>
                     </div>
                 </div>
             </div>
@@ -637,14 +680,48 @@
                 <div id="flujo-nomina"><p class="vacio">Calcula un mes para ver el estado de sus liquidaciones.</p></div>
             </div>
 
+            <div class="data-section" id="nom-resultados" style="display: none;">
+                <div id="nom-aviso"></div>
+                <div class="nom-kpis" id="nom-kpis"></div>
+                <div class="nom-refinar">
+                    <div class="form-group">
+                        <label id="lbl-nom-perfil" for="nom-perfil">Perfil</label>
+                        <select id="nom-perfil" class="form-control" onchange="renderNomina()"><option value="">Todos</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="nom-mostrar">Mostrar</label>
+                        <select id="nom-mostrar" class="form-control" onchange="renderNomina()">
+                            <option value="">Todas las personas</option>
+                            <option value="extras">Con horas extra</option>
+                            <option value="recargos">Con recargos</option>
+                            <option value="coberturas">Con coberturas de novedades</option>
+                            <option value="avisos">Con avisos (faltan datos)</option>
+                        </select>
+                    </div>
+                    <div class="form-group nom-buscar">
+                        <label for="nom-buscar">Buscar</label>
+                        <input type="search" id="nom-buscar" class="form-control" placeholder="Nombre o documento" oninput="renderNomina()" autocomplete="off">
+                    </div>
+                    <div class="nom-contador" id="nom-contador"></div>
+                </div>
+            </div>
+
             <div class="data-section">
-                <div class="section-header"><div class="section-title">Resumen por área / servicio</div></div>
-                <div id="resumen"><p class="vacio">Selecciona un período y presiona Calcular.</p></div>
+                <div class="section-header"><div class="section-title" id="nom-titulo-resumen">Resumen por servicio</div></div>
+                <div id="resumen"><p class="vacio">Elige el mes y presiona Calcular.</p></div>
             </div>
 
             <div class="data-section">
                 <div class="section-header"><div class="section-title">Detalle por persona</div></div>
                 <div id="detalle"></div>
+                <p class="nom-leyenda">
+                    <i class="fas fa-sun nom-ic nom-ic-dia" aria-hidden="true"></i> diurna ·
+                    <i class="fas fa-moon nom-ic nom-ic-noche" aria-hidden="true"></i> nocturna ·
+                    <i class="fas fa-calendar-day nom-ic nom-ic-fes" aria-hidden="true"></i> domingo o festivo (según la jornada de cada empresa).<br>
+                    <span class="nom-ley nom-ley-rec">Recargo</span> hora dentro de la jornada en horario nocturno, domingo o festivo: se paga solo el porcentaje adicional (la hora ya está en el sueldo).
+                    <span class="nom-ley nom-ley-ext">Hora extra</span> hora por fuera de la jornada: se paga la hora completa más su porcentaje.
+                    Los turnos que cubren novedades de otra persona se pagan como extra según la empresa: por semana, siempre; por mes, lo que pase del cupo.
+                </p>
             </div>
         </div>
 
@@ -1386,20 +1463,22 @@
             'guardar' => Permisos::tiene('nomina.guardar'), 'aprobar' => Permisos::tiene('nomina.aprobar'),
             'devolver' => Permisos::tiene('nomina.devolver'), 'revisar' => Permisos::tiene('nomina.revisar'),
             'anular' => Permisos::tiene('nomina.anular'),
+            // null = ve todas las empresas; lista de ids = limitado a esas (Roles y permisos > Empresas que puede ver).
+            'empresas' => Permisos::limitadoPorEmpresa() ? Permisos::empresasPermitidas() : null,
         ]); ?>;
     </script>
-    <script src="../Vista/js/CoordinacionEnfermeria.js?v=24"></script>
+    <script src="../Vista/js/CoordinacionEnfermeria.js?v=28"></script>
     <script src="../Vista/js/MenuLateral.js?v=1"></script>
-    <script src="../Vista/js/AsignacionTurnos.js?v=15"></script>
+    <script src="../Vista/js/AsignacionTurnos.js?v=18"></script>
     <script src="../Vista/js/CuadroTurnos.js?v=2"></script>
-    <script src="../Vista/js/NovedadesTurno.js?v=3"></script>
+    <script src="../Vista/js/NovedadesTurno.js?v=4"></script>
     <script src="../Vista/js/BitacoraTurnos.js?v=1"></script>
     <script src="../Vista/js/CampanaEnfermeria.js?v=1"></script>
     <script src="../Vista/js/CambiosTurnoCoordinacion.js?v=2"></script>
     <script>
     window.PE_PUEDE = { permisos: <?php echo $puedePermisos ? 'true' : 'false'; ?>, parametros: <?php echo $puedeParametros ? 'true' : 'false'; ?> };
     </script>
-    <script src="../Vista/js/PermisosEnfermeria.js?v=2"></script>
+    <script src="../Vista/js/PermisosEnfermeria.js?v=6"></script>
     <script>
     var DocumentoUsuario = "<?php echo htmlspecialchars($DocumentoUsuario); ?>";
     var IdUsuario = "<?php echo htmlspecialchars($IdUsuario); ?>";

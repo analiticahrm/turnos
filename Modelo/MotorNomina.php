@@ -95,10 +95,13 @@ class MotorNomina {
         $segmentos = [];
         foreach ($turnos as $t) {
             foreach (self::segmentarTurno($t['FechaHoraInicio'], $t['FechaHoraFin'], $horaInicioDiurno, $horaInicioNocturno, $festivosSet) as $s) {
+                $s['cob'] = !empty($t['EsCobertura']); // turno de cobertura de una novedad (ver más abajo)
                 $segmentos[] = $s;
             }
         }
         usort($segmentos, fn($a, $b) => $a['globalIni'] <=> $b['globalIni']);
+        $segCobertura = array_values(array_filter($segmentos, fn($s) => $s['cob']));
+        $segNormales = array_values(array_filter($segmentos, fn($s) => !$s['cob']));
 
         $r = [
             'horasOrdinarias' => 0.0, 'horasRecargoNocturno' => 0.0,
@@ -137,10 +140,13 @@ class MotorNomina {
         $totalHoras = array_sum(array_column($segmentos, 'horas'));
         $r['totalHoras'] = $totalHoras;
 
+        // Los turnos normales consumen el cupo; después los de cobertura de novedades: en semanal son siempre extra (y no
+        // cuentan para el cupo de la semana); en mensual completan lo que quede del cupo, en orden de reloj.
+        $horasCobertura = 0.0; $horasCoberturaExtra = 0.0;
         if (($parametros['ModoCalculoExtras'] ?? 'mensual') === 'semanal') {
             $umbral = $sinExtras ? INF : (float)($parametros['HorasMaxSemanales'] ?? 44);
             $porSemana = [];
-            foreach ($segmentos as $s) {
+            foreach ($segNormales as $s) {
                 $porSemana[self::claveSemanaISO($s['fecha'])][] = $s;
             }
             foreach ($porSemana as $segsSemana) {
@@ -152,15 +158,24 @@ class MotorNomina {
                     $clasificar($s, $ordFrac, $extFrac);
                 }
             }
+            $cupo = $sinExtras ? INF : 0.0;
         } else {
             $umbral = $sinExtras ? INF : (float)($parametros['HorasMaxMensuales'] ?? 186);
-            $cupo = min($totalHoras, $umbral);
-            foreach ($segmentos as $s) {
+            $cupo = $umbral;
+            foreach ($segNormales as $s) {
                 $ordFrac = min($s['horas'], max(0, $cupo));
                 $extFrac = $s['horas'] - $ordFrac;
                 $cupo -= $ordFrac;
                 $clasificar($s, $ordFrac, $extFrac);
             }
+        }
+        foreach ($segCobertura as $s) {
+            $ordFrac = min($s['horas'], max(0, $cupo));
+            $extFrac = $s['horas'] - $ordFrac;
+            $cupo -= $ordFrac;
+            $clasificar($s, $ordFrac, $extFrac);
+            $horasCobertura += $s['horas'];
+            $horasCoberturaExtra += max(0.0, $extFrac);
         }
 
         // Festivos habituales: más fechas festivas distintas trabajadas que el límite => las horas de recargo festivo
@@ -184,6 +199,8 @@ class MotorNomina {
         foreach ($r as $k => $v) { $r[$k] = round($v, 4); }
         $r['fechasFestivasTrabajadas'] = count($fechasFestivas);
         $r['festivoHabitualAplicado'] = $habitual;
+        $r['horasCobertura'] = round($horasCobertura, 4);
+        $r['horasCoberturaExtra'] = round($horasCoberturaExtra, 4);
         return $r;
     }
 
@@ -283,11 +300,14 @@ class MotorNomina {
         $diurIni = self::fraccionDeDia(isset($parametros['HoraInicioJornadaDiurna']) ? $parametros['HoraInicioJornadaDiurna'] : '06:00:00');
         $diurFin = self::fraccionDeDia(isset($parametros['HoraInicioJornadaNocturna']) ? $parametros['HoraInicioJornadaNocturna'] : '19:00:00');
         $fechasFestivas = [];
+        $coberturas = [];
 
         foreach ($turnos as $t) {
             $ini = new DateTime($t['FechaHoraInicio']);
             $fin = new DateTime($t['FechaHoraFin']);
             if ((int)$ini->format('Y') !== $anio || (int)$ini->format('n') !== $mes) continue;
+            // Los turnos de cobertura de una novedad se clasifican aparte, después de las extras de los turnos normales.
+            if (!empty($t['EsCobertura'])) { $coberturas[] = $t; continue; }
             $d = (int)$ini->format('j');
             $fechaIni = $ini->format('Y-m-d');
             $hi = ((int)$ini->format('H') * 3600 + (int)$ini->format('i') * 60 + (int)$ini->format('s')) / 86400.0;
@@ -349,6 +369,10 @@ class MotorNomina {
             }
         }
 
+        // Turnos de cobertura de una novedad: horas adicionales del mes, que se clasifican DESPUÉS de las extras de los
+        // turnos normales (ver tramosDeTurno y asignarCoberturas). Cuentan en el día en que empieza el turno, como los demás.
+        $cob = self::asignarCoberturas($m, $coberturas, $parametros, $festivosSet, $diurIni, $diurFin, $diasMes, $fechasFestivas);
+
         // Festivos habituales
         $habitual = false;
         if (!empty($parametros['AplicaFestivoHabitual'])
@@ -360,7 +384,74 @@ class MotorNomina {
             }
         }
         ksort($fechasFestivas);
-        return ['matriz' => $m, 'tipoDia' => $tipoDia, 'fechasFestivas' => array_keys($fechasFestivas), 'festivoHabitual' => $habitual];
+        return ['matriz' => $m, 'tipoDia' => $tipoDia, 'fechasFestivas' => array_keys($fechasFestivas), 'festivoHabitual' => $habitual,
+                'coberturas' => $cob];
+    }
+
+    // Tramos de un turno en orden de reloj: cada uno con sus horas, si es nocturno (ventana de la empresa, en fracción de
+    // día) y si cae en domingo o festivo (según el día real del tramo; la parte después de medianoche usa el día siguiente).
+    private static function tramosDeTurno(array $t, $diurIni, $diurFin, array $festivosSet) {
+        $ini = new DateTime($t['FechaHoraInicio']);
+        $fin = new DateTime($t['FechaHoraFin']);
+        $fechaIni = $ini->format('Y-m-d');
+        $hi = ((int)$ini->format('H') * 3600 + (int)$ini->format('i') * 60 + (int)$ini->format('s')) / 86400.0;
+        $hf = ((int)$fin->format('H') * 3600 + (int)$fin->format('i') * 60 + (int)$fin->format('s')) / 86400.0;
+        $dias = [];
+        if ($fin->format('Y-m-d') === $fechaIni) {
+            $dias[] = [$fechaIni, $hi, $hf];
+        } else {
+            $dias[] = [$fechaIni, $hi, 1.0];
+            if ($hf > 0) $dias[] = [date('Y-m-d', strtotime($fechaIni . ' 12:00:00 +1 day')), 0.0, $hf];
+        }
+        $tramos = [];
+        foreach ($dias as $x) {
+            list($fecha, $a, $b) = $x;
+            $fes = self::esDiaFestivo($fecha, $festivosSet);
+            foreach ([[0.0, $diurIni, true], [$diurIni, $diurFin, false], [$diurFin, 1.0, true]] as $franja) {
+                $h = (min($b, $franja[1]) - max($a, $franja[0])) * 24.0;
+                if ($h > 0.0000001) $tramos[] = ['horas' => $h, 'noc' => $franja[2], 'fes' => $fes, 'fecha' => $fecha];
+            }
+        }
+        return $tramos;
+    }
+
+    // Clasifica los turnos de cobertura (EsCobertura) en la matriz, en orden de reloj:
+    //  - Extras por MES: primero completan lo que les falte del cupo mensual a los turnos normales (las primeras horas
+    //    del turno quedan ordinarias o con recargo) y el resto es extra.
+    //  - Extras por SEMANA: todas sus horas son extra y no cuentan para el cupo semanal de los demás turnos.
+    //  - Sin horas extra (AplicaHorasExtras = 0): se clasifican como cualquier hora ordinaria.
+    // Devuelve ['horas' => total de horas de cobertura, 'extra' => de ellas, cuántas quedaron como extra].
+    private static function asignarCoberturas(array &$m, array $coberturas, array $parametros, array $festivosSet, $diurIni, $diurFin, $diasMes, array &$fechasFestivas) {
+        $r = ['horas' => 0.0, 'extra' => 0.0];
+        if (!$coberturas) return $r;
+        $conExtras = !isset($parametros['AplicaHorasExtras']) || (int)$parametros['AplicaHorasExtras'] === 1;
+        $semanal = (isset($parametros['ModoCalculoExtras']) ? $parametros['ModoCalculoExtras'] : 'mensual') === 'semanal';
+        if (!$conExtras) {
+            $restante = INF;
+        } elseif ($semanal) {
+            $restante = 0.0;
+        } else {
+            $usadas = 0.0; // horas que los turnos normales ya dejaron como ordinarias o recargo
+            for ($d = 1; $d <= $diasMes; $d++) $usadas += $m[$d][1] - ($m[$d][2] + $m[$d][3] + $m[$d][4] + $m[$d][5]);
+            $restante = max(0.0, round((float)(isset($parametros['HorasMaxMensuales']) ? $parametros['HorasMaxMensuales'] : 186) - $usadas, 9));
+        }
+        usort($coberturas, function ($a, $b) { return strcmp($a['FechaHoraInicio'], $b['FechaHoraInicio']); });
+        foreach ($coberturas as $t) {
+            $d = (int)substr($t['FechaHoraInicio'], 8, 2);
+            if (!isset($m[$d])) continue;
+            foreach (self::tramosDeTurno($t, $diurIni, $diurFin, $festivosSet) as $p) {
+                $ord = min($p['horas'], $restante);
+                $ext = $p['horas'] - $ord;
+                if ($restante !== INF) $restante = max(0.0, round($restante - $ord, 9));
+                $m[$d][1] += $p['horas'];
+                if ($ord > 0.0000001) $m[$d][$p['fes'] ? ($p['noc'] ? 8 : 7) : ($p['noc'] ? 6 : 9)] += $ord;
+                if ($ext > 0.0000001) $m[$d][$p['fes'] ? ($p['noc'] ? 5 : 4) : ($p['noc'] ? 3 : 2)] += $ext;
+                if ($p['fes']) $fechasFestivas[$p['fecha']] = true;
+                $r['horas'] += $p['horas'];
+                $r['extra'] += max(0.0, $ext);
+            }
+        }
+        return $r;
     }
 
     // Desglose del período en las mismas claves que calcularHorasPeriodo (+ las de festivo habitual).
@@ -381,6 +472,9 @@ class MotorNomina {
         foreach ($r as $k => $v) { $r[$k] = round($v, 4); }
         $r['fechasFestivasTrabajadas'] = count($x['fechasFestivas']);
         $r['festivoHabitualAplicado'] = $x['festivoHabitual'];
+        // Turnos de cobertura de novedades (ya incluidos arriba): cuántas horas fueron y cuántas quedaron como extra.
+        $r['horasCobertura'] = round($x['coberturas']['horas'], 4);
+        $r['horasCoberturaExtra'] = round($x['coberturas']['extra'], 4);
         return $r;
     }
 

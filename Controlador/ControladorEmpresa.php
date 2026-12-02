@@ -4,7 +4,22 @@ include_once("../Modelo/conexionPDO.php");
 $objetoConexion = new Conexion;
 $conexion = $objetoConexion->conectar();
 include_once("../Modelo/Empresa.php");
+require_once("../Modelo/Permisos.php");
 $option = (isset($_GET["Accion"]) ? $_GET["Accion"] : '');
+
+// Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): solo ve y edita sus empresas y no crea
+// empresas nuevas. Sin sesión o sin límite, todo sigue como antes.
+if (Permisos::limitadoPorEmpresa()) {
+    if ($option == 'Ingresar') {
+        Permisos::denegar('Tu usuario está limitado a algunas empresas y no puede crear empresas nuevas.');
+    }
+    if ($option == 'Actualizar' || $option == 'Eliminar' || $option == 'ListarPorId') {
+        Permisos::exigirEmpresa($_POST['IdEmpresa'] ?? null);
+    }
+    if ($option == 'ListarPorIdGet') {
+        Permisos::exigirEmpresa($_GET['IdEmpresa'] ?? null);
+    }
+}
 if ($option == 'Ingresar' || $option == 'Actualizar') {
     $IdEmpresa = $_POST["IdEmpresa"];
     $NombreEmpresa = $_POST["NombreEmpresa"];
@@ -80,19 +95,24 @@ switch ($option) {
     case "ListarPorEstado":
         $estado = $_GET['IdEstado'];
         $resultado = $objetoEmpresa->listarPorEstado($estado);
-        echo json_encode($resultado->fetchAll(PDO::FETCH_ASSOC));
+        echo json_encode(Permisos::filtrarPorEmpresa($resultado->fetchAll(PDO::FETCH_ASSOC)));
         break;
     case "DiagnosticoContratos":
         // Datos personales del personal: solo coordinación / nómina.
         include_once("guardia_nomina.php");
         exigirRolCoordinacionONomina();
         include_once("../Modelo/ReglaContrato.php");
-        echo json_encode(ReglaContrato::diagnostico($conexion));
+        $diagnostico = ReglaContrato::diagnostico($conexion);
+        if (Permisos::limitadoPorEmpresa()) {
+            $diagnostico['incoherentes'] = Permisos::filtrarPorEmpresa($diagnostico['incoherentes']);
+            $diagnostico['incoherentesActivos'] = count(array_filter($diagnostico['incoherentes'], function ($i) { return $i['Activo']; }));
+        }
+        echo json_encode($diagnostico);
         break;
     case "Listar":
     default:
         $resultado = $objetoEmpresa->listar();
-        echo json_encode($resultado->fetchAll(PDO::FETCH_ASSOC));
+        echo json_encode(Permisos::filtrarPorEmpresa($resultado->fetchAll(PDO::FETCH_ASSOC)));
         break;
 }
 

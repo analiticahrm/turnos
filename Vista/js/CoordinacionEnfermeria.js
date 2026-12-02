@@ -1498,6 +1498,65 @@ function cargarEnfermeros() {
         "ordering": false,
         "autoWidth": false
     });
+    // Filtros de la lista: se llenan con lo que trae la tabla y el contador se actualiza en cada dibujo.
+    filtrosEnfermerosRegistrar();
+    enfermerosTable.on('xhr.dt', function (e, settings, json) { filtrosEnfermerosLlenar(Array.isArray(json) ? json : []); });
+    enfermerosTable.on('draw.dt', filtrosEnfermerosContador);
+}
+
+// ---------- Filtros de la Lista de Enfermeros (empresa, contrato, cargo, servicio principal, estado) ----------
+function filtrosEnfermerosRegistrar() {
+    if (window._enfFiltrosListos) return;
+    window._enfFiltrosListos = true;
+    // Solo actúa sobre esta tabla; rowData es la persona tal como la devuelve ListarEnfermeros.
+    $.fn.dataTable.ext.search.push(function (settings, data, dataIndex, rowData) {
+        if (!settings.nTable || settings.nTable.id !== 'enfermeros-table' || !rowData) return true;
+        const v = id => (document.getElementById(id) || {}).value || '';
+        const emp = rowData.Empresa || {}, per = rowData.Perfil || {}, srv = rowData.Servicio || {};
+        if (v('enf-f-empresa') && String(emp.IdEmpresa || '') !== v('enf-f-empresa')) return false;
+        const contrato = v('enf-f-contrato');
+        if (contrato === 'sin' && emp.TipoContrato !== null && emp.TipoContrato !== undefined) return false;
+        if (contrato && contrato !== 'sin' && String(emp.TipoContrato) !== contrato) return false;
+        if (v('enf-f-perfil') && String(per.IdPerfil || '') !== v('enf-f-perfil')) return false;
+        if (v('enf-f-servicio') && String(srv.IdServicio || '') !== v('enf-f-servicio')) return false;
+        const estado = v('enf-f-estado');
+        if (estado === '1' && String(rowData.EstadoMedico) !== '1') return false;
+        if (estado === '0' && String(rowData.EstadoMedico) === '1') return false;
+        return true;
+    });
+    document.querySelectorAll('[data-enf-filtro]').forEach(sel => sel.addEventListener('change', () => { if (enfermerosTable) enfermerosTable.draw(); }));
+}
+
+// Opciones de empresa, cargo y servicio a partir de la lista cargada; conserva lo elegido si sigue existiendo.
+function filtrosEnfermerosLlenar(lista) {
+    const decodificar = document.createElement('textarea');
+    const texto = t => { decodificar.innerHTML = t || ''; return decodificar.value; };
+    const llenar = (id, pares) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const previo = sel.value;
+        const unicos = new Map();
+        pares.forEach(([valor, etiqueta]) => { if (valor !== null && valor !== undefined && valor !== '' && !unicos.has(String(valor))) unicos.set(String(valor), texto(etiqueta)); });
+        const orden = [...unicos.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+        sel.innerHTML = '<option value="">' + (id === 'enf-f-empresa' ? 'Todas' : 'Todos') + '</option>' +
+            orden.map(([valor, etiqueta]) => `<option value="${escHtmlContratos(valor)}">${escHtmlContratos(etiqueta)}</option>`).join('');
+        sel.value = unicos.has(previo) ? previo : '';
+    };
+    llenar('enf-f-empresa', lista.map(p => [p.Empresa && p.Empresa.IdEmpresa, p.Empresa && p.Empresa.NombreEmpresa]));
+    llenar('enf-f-perfil', lista.map(p => [p.Perfil && p.Perfil.IdPerfil, p.Perfil && p.Perfil.DescripcionPerfil]));
+    llenar('enf-f-servicio', lista.map(p => [p.Servicio && p.Servicio.IdServicio, p.Servicio && p.Servicio.NombreServicio]));
+}
+
+function filtrosEnfermerosContador() {
+    const c = document.getElementById('enf-f-contador');
+    if (!c || !enfermerosTable) return;
+    const info = enfermerosTable.page.info();
+    c.textContent = info.recordsDisplay === info.recordsTotal ? `${info.recordsTotal} personas` : `${info.recordsDisplay} de ${info.recordsTotal} personas`;
+}
+
+function limpiarFiltrosEnfermeros() {
+    document.querySelectorAll('[data-enf-filtro]').forEach(sel => { sel.value = ''; });
+    if (enfermerosTable) enfermerosTable.search('').draw();
 }
 
 // Función para cargar todas las empresas
@@ -1578,8 +1637,13 @@ function aplicarReglaContratoEmpresa(cargaInicial) {
         if (selContrato.value === '1') selContrato.value = '';
         selEmpresa.disabled = false;
         Array.from(selEmpresa.options).forEach(o => { o.disabled = false; });
-        texto = 'No hay una empresa marcada como «Maneja personal de planta» (menú Empresas): sin ella no se puede registrar contrato Planta.';
-        alerta = true;
+        if (nominaLimitadaEmpresa()) {
+            // Usuario limitado por empresa: la de planta existe, pero no está entre las suyas.
+            texto = 'El contrato Planta pertenece a la empresa de planta, que no está a tu cargo.';
+        } else {
+            texto = 'No hay una empresa marcada como «Maneja personal de planta» (menú Empresas): sin ella no se puede registrar contrato Planta.';
+            alerta = true;
+        }
     } else {
         const nombre = decodificarEntidades(planta.NombreEmpresa);
         optPlanta.disabled = false;
@@ -3269,24 +3333,92 @@ function abrirModalExcepciones(excepcionesId = null) {
 let fuenteActual = 'enfermeria';
 
 function fmt(n) { return Number(n || 0).toLocaleString('es-CO', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+// Horas: sin decimales si son enteras (12), con hasta 2 si no (12,5).
+function fmtH(n) { return Number(n || 0).toLocaleString('es-CO', {minimumFractionDigits: 0, maximumFractionDigits: 2}); }
+// Pesos redondeados al peso (tarjetas y resumen; el detalle y la colilla muestran centavos).
+function fmtPesos(n) { return '$' + Number(n || 0).toLocaleString('es-CO', {minimumFractionDigits: 0, maximumFractionDigits: 0}); }
+
+// Categorías de hora: [clave de horas, clave de valor, encabezado corto, nombre completo, ícono].
+// Ícono: 'dia' (sol), 'noche' (luna), 'fes-dia' / 'fes-noche' (sol o luna + calendario de domingo o festivo).
+const NOM_REC = [
+    ['horasRecargoNocturno', 'valorRecargoNocturno', 'Noct.', 'Recargo nocturno (día hábil)', 'noche'],
+    ['horasRecargoFestivoDiurno', 'valorRecargoFestivoDiurno', 'Fest. D', 'Recargo festivo diurno (domingo o festivo)', 'fes-dia'],
+    ['horasRecargoFestivoNocturno', 'valorRecargoFestivoNocturno', 'Fest. N', 'Recargo festivo nocturno (domingo o festivo)', 'fes-noche'],
+];
+const NOM_HAB = [
+    ['horasFestivoDiurnoHabitual', 'valorFestivoDiurnoHabitual', 'Hab. D', 'Festivo diurno habitual (más fechas festivas que el límite de la empresa)', 'fes-dia'],
+    ['horasFestivoNocturnoHabitual', 'valorFestivoNocturnoHabitual', 'Hab. N', 'Festivo nocturno habitual (más fechas festivas que el límite de la empresa)', 'fes-noche'],
+];
+const NOM_EXT = [
+    ['horasExtraDiurna', 'valorExtraDiurna', 'Diurna', 'Hora extra diurna', 'dia'],
+    ['horasExtraNocturna', 'valorExtraNocturna', 'Noct.', 'Hora extra nocturna', 'noche'],
+    ['horasExtraFestivaDiurna', 'valorExtraFestivaDiurna', 'Fest. D', 'Hora extra festiva diurna', 'fes-dia'],
+    ['horasExtraFestivaNocturna', 'valorExtraFestivaNocturna', 'Fest. N', 'Hora extra festiva nocturna', 'fes-noche'],
+];
+// Íconos de franja: sol = diurna, luna = nocturna, calendario = domingo o festivo (decorativos: el texto dice lo mismo).
+function iconoFranja(tipo) {
+    const sol = '<i class="fas fa-sun nom-ic nom-ic-dia" aria-hidden="true"></i>';
+    const luna = '<i class="fas fa-moon nom-ic nom-ic-noche" aria-hidden="true"></i>';
+    const fes = '<i class="fas fa-calendar-day nom-ic nom-ic-fes" aria-hidden="true"></i>';
+    return { dia: sol, noche: luna, 'fes-dia': sol + fes, 'fes-noche': luna + fes }[tipo] || '';
+}
+// Encabezado de columna de una categoría: íconos arriba, texto corto abajo.
+function thCategoria(d, cls) {
+    return `<th class="nom-num ${cls} nom-th-cat" title="${paramEsc(d[3])}"><span class="nom-th-ic">${iconoFranja(d[4])}</span><span>${d[2]}</span></th>`;
+}
+// Suma de una fila en un grupo de categorías: i = 0 horas, 1 valor.
+function nomSuma(f, defs, i) { return defs.reduce((s, d) => s + Number(f[d[i]] || 0), 0); }
+function nomRecargos(f, i) { return nomSuma(f, NOM_REC, i) + nomSuma(f, NOM_HAB, i); }
+function nomExtras(f, i) { return nomSuma(f, NOM_EXT, i); }
+
+function nomNormalizar(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+
+// Sigla de la empresa para la insignia (S&A, HRM…).
+function siglaEmpresa(nombre) {
+    const n = String(nombre || '').trim();
+    if (!n) return '';
+    if (n.length <= 6) return n;
+    return n.split(/\s+/).filter(p => p.length > 2).map(p => p[0].toUpperCase()).join('').slice(0, 5);
+}
 
 // Se llama cada vez que se abre la seccion (no solo en la carga inicial de la pagina, como
-// hacia el init() de la vieja pagina standalone), asi que reinicia fechas/resultados a su
+// hacia el init() de la vieja pagina standalone), asi que reinicia el mes y los resultados a su
 // estado por defecto en cada visita, igual que hacia un F5 sobre esa pagina.
 function inicializarNominaRecargos() {
     const hoy = new Date();
-    const primero = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-    document.getElementById('fecha-inicio').value = primero.toISOString().slice(0, 10);
-    document.getElementById('fecha-fin').value = hoy.toISOString().slice(0, 10);
-    document.getElementById('resumen').innerHTML = '<p class="vacio">Selecciona un período y presiona Calcular.</p>';
-    document.getElementById('detalle').innerHTML = '';
+    document.getElementById('nom-mes').value = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+    limpiarResultadosNomina('Elige el mes y presiona Calcular.');
     cambiarFuente();
     cargarEmpresasSelectNomina();
 }
 
+function limpiarResultadosNomina(texto) {
+    window._nomDatos = null;
+    window._nomParams = null;
+    window._nomSel = new Set();
+    window._detalleActual = [];
+    document.getElementById('nom-resultados').style.display = 'none';
+    document.getElementById('resumen').innerHTML = '<p class="vacio">' + paramEsc(texto) + '</p>';
+    document.getElementById('detalle').innerHTML = '';
+}
+
+// Textos que cambian con la fuente: etiquetas, ayuda y la primera opción de Empresa (obligatoria para médicos).
+function actualizarEtiquetasFuente() {
+    const enf = fuenteActual === 'enfermeria';
+    document.getElementById('lbl-areaservicio').textContent = enf ? 'Servicio' : 'Área';
+    document.getElementById('lbl-nom-perfil').textContent = enf ? 'Perfil' : 'Especialidad';
+    document.getElementById('nom-titulo-resumen').textContent = enf ? 'Resumen por servicio' : 'Resumen por área';
+    document.getElementById('nom-ayuda-fuente').textContent = enf
+        ? 'Se liquida por mes calendario. Cada persona se calcula con la parametrización de nómina de su empresa (cupo de horas, jornada diurna y nocturna, porcentajes).'
+        : 'Se liquida por mes calendario con la parametrización de la empresa que elijas. El área es la de la ficha de cada persona. Las especialidades que requieren liquidación (medicina general, especialistas…) se muestran con sus horas, sin recargos ni extras.';
+    const opt0 = document.querySelector('#sel-empresa option[value=""]');
+    if (opt0) opt0.textContent = enf ? (nominaLimitadaEmpresa() ? 'Todas las de tu usuario' : 'Todas') : 'Elige la empresa…';
+}
+
 async function cambiarFuente() {
     fuenteActual = document.getElementById('sel-fuente').value;
-    document.getElementById('lbl-areaservicio').textContent = fuenteActual === 'enfermeria' ? 'Servicio' : 'Área';
+    actualizarEtiquetasFuente();
+    limpiarResultadosNomina('Elige el mes y presiona Calcular.');
     const sel = document.getElementById('sel-areaservicio');
     sel.innerHTML = '<option value="">Todos</option>';
     const url = fuenteActual === 'enfermeria'
@@ -3308,77 +3440,419 @@ async function cambiarFuente() {
 // solo llena el <select> de filtro. Ademas, a diferencia del init() de una sola vez de la pagina
 // standalone, aqui se puede volver a llamar cada vez que se reabre la seccion, asi que limpia el
 // <select> antes de repoblarlo (si no, acumularia opciones duplicadas en cada visita).
+// Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): ve solo la nómina de sus empresas y no
+// cambia lo que es común a todas (tramos de ley, festivos). Solo afecta botones; el servidor lo vuelve a exigir.
+function nominaLimitadaEmpresa() {
+    return !!(window.NOMINA_PERM && Array.isArray(window.NOMINA_PERM.empresas));
+}
+
 async function cargarEmpresasSelectNomina() {
     const sel = document.getElementById('sel-empresa');
     sel.innerHTML = '<option value="">Todas</option>';
+    // El servidor ya devuelve solo las empresas del usuario.
     const data = await fetch('../Controlador/ControladorEmpresa.php?Accion=Listar').then(r => r.json());
+    if (nominaLimitadaEmpresa()) {
+        sel.innerHTML = data.length === 1 ? '' : '<option value="">Todas las de tu usuario</option>';
+    }
+    // El nombre se guarda codificado ("S&amp;A"): un <textarea> lo decodifica sin interpretar HTML.
+    const decodificar = document.createElement('textarea');
     data.forEach(e => {
         const opt = document.createElement('option');
-        opt.value = e.IdEmpresa; opt.textContent = e.NombreEmpresa;
+        decodificar.innerHTML = e.NombreEmpresa || '';
+        opt.value = e.IdEmpresa; opt.textContent = decodificar.value;
         sel.appendChild(opt);
     });
+    actualizarEtiquetasFuente();
 }
 
 async function calcular() {
-    const inicio = document.getElementById('fecha-inicio').value;
-    const fin = document.getElementById('fecha-fin').value;
-    if (!inicio || !fin) { Swal.fire('Faltan fechas', 'Selecciona el período a calcular.', 'warning'); return; }
+    const mes = document.getElementById('nom-mes').value;
+    if (!/^\d{4}-\d{2}$/.test(mes)) { Swal.fire('Falta el mes', 'Elige el mes a liquidar.', 'warning'); return; }
+    const ultimo = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
+    const inicio = mes + '-01';
+    const fin = mes + '-' + String(ultimo).padStart(2, '0');
+    document.getElementById('fecha-inicio').value = inicio;
+    document.getElementById('fecha-fin').value = fin;
 
     const idAreaServicio = document.getElementById('sel-areaservicio').value;
     const idEmpresa = document.getElementById('sel-empresa').value;
+    if (fuenteActual !== 'enfermeria' && !idEmpresa) {
+        Swal.fire('Elige la empresa', 'Los recargos y extras de médicos se calculan con la parametrización de la empresa que elijas.', 'info');
+        return;
+    }
 
     let url = `../Controlador/ControladorNominaRecargos.php?Accion=Calcular&Fuente=${fuenteActual}&FechaInicio=${inicio}&FechaFin=${fin}`;
     if (idAreaServicio) url += `&IdAreaServicio=${idAreaServicio}`;
     if (idEmpresa) url += `&IdEmpresa=${idEmpresa}`;
 
-    document.getElementById('resumen').innerHTML = '<p class="vacio">Calculando...</p>';
+    const btn = document.getElementById('nom-btn-calcular');
+    btn.disabled = true;
+    document.getElementById('nom-resultados').style.display = 'none';
+    document.getElementById('resumen').innerHTML = '<p class="vacio">Calculando…</p>';
     document.getElementById('detalle').innerHTML = '';
-
-    const data = await fetch(url).then(r => r.json());
+    let data;
+    try {
+        data = await fetch(url).then(r => r.json());
+    } catch (e) {
+        data = { detalle: [], porArea: [], aviso: 'No se pudo calcular: el servidor no respondió como se esperaba.' };
+    } finally {
+        btn.disabled = false;
+    }
     // Estado de aprobación de las liquidaciones del mes (solo enfermería): se carga antes de pintar el detalle.
     await cargarFlujoNomina(fuenteActual === 'enfermeria' ? inicio : null);
-    renderResumen(data.porArea || []);
-    if (data.aviso) document.getElementById('resumen').insertAdjacentHTML('afterbegin', '<p class="aviso">' + paramEsc(data.aviso) + '</p>');
-    renderDetalle(data.detalle || [], inicio);
+    window._nomDatos = data;
+    window._fechaInicioActual = inicio;
+    // Parámetros del cálculo mostrado (la exportación a Excel usa estos, no lo que se cambie después en los filtros).
+    window._nomParams = { fuente: fuenteActual, inicio: inicio, fin: fin, area: idAreaServicio, empresa: idEmpresa };
+    window._nomSel = new Set();
+    llenarFiltroPerfil(data.detalle || []);
+    document.getElementById('nom-aviso').innerHTML = data.aviso ? '<p class="nom-aviso"><i class="fas fa-info-circle"></i> ' + paramEsc(data.aviso) + '</p>' : '';
+    document.getElementById('nom-resultados').style.display = '';
+    renderNomina();
 }
 
-function renderResumen(porArea) {
-    if (porArea.length === 0) { document.getElementById('resumen').innerHTML = '<p class="vacio">Sin turnos en el período/filtro seleccionado.</p>'; return; }
-    let html = '<div class="table-responsive"><table><thead><tr><th>Área/Servicio</th><th>Personas</th><th>Horas</th><th>Devengado</th><th>Neto</th></tr></thead><tbody>';
-    porArea.forEach(a => {
-        html += `<tr><td>${a.area}</td><td>${a.personas}</td><td>${fmt(a.totalHoras)}</td><td>$${fmt(a.totalDevengado)}</td><td>${a.conNeto === false ? '—' : '$' + fmt(a.totalNeto)}</td></tr>`;
+// Perfiles (enfermería) o especialidades (médicos) presentes en el resultado; conserva la elección si sigue existiendo.
+function llenarFiltroPerfil(detalle) {
+    const sel = document.getElementById('nom-perfil');
+    const previo = sel.value;
+    const valores = [...new Set(detalle.map(f => f.Perfil || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    sel.innerHTML = '<option value="">Todos</option>' + valores.map(v => `<option value="${paramEsc(v)}">${paramEsc(v)}</option>`).join('');
+    sel.value = valores.indexOf(previo) !== -1 ? previo : '';
+}
+
+function filasNominaFiltradas() {
+    const todas = (window._nomDatos && window._nomDatos.detalle) || [];
+    const perfil = document.getElementById('nom-perfil').value;
+    const ver = document.getElementById('nom-mostrar').value;
+    const q = nomNormalizar(document.getElementById('nom-buscar').value.trim());
+    return todas.filter(f => {
+        if (perfil && (f.Perfil || '') !== perfil) return false;
+        if (q && nomNormalizar(f.NombreMedico).indexOf(q) === -1 && String(f.DocumentoMedico || '').indexOf(q) === -1) return false;
+        if (ver === 'extras' && !(nomExtras(f, 0) > 0)) return false;
+        if (ver === 'recargos' && !(nomRecargos(f, 0) > 0)) return false;
+        if (ver === 'coberturas' && !(Number(f.horasCobertura || 0) > 0)) return false;
+        if (ver === 'avisos' && !f.SinParametrizar) return false;
+        return true;
     });
-    html += '</tbody></table></div>';
-    document.getElementById('resumen').innerHTML = html;
+}
+
+// Pinta tarjetas, resumen y detalle con los filtros de la pantalla (perfil, mostrar, buscar) aplicados.
+function renderNomina() {
+    if (!window._nomDatos) return;
+    const filas = filasNominaFiltradas();
+    const total = (window._nomDatos.detalle || []).length;
+    document.getElementById('nom-contador').textContent = filas.length === total ? `${total} personas` : `${filas.length} de ${total} personas`;
+    renderKpisNomina(filas);
+    renderResumen(filas);
+    renderDetalle(filas, window._fechaInicioActual);
+}
+
+function renderKpisNomina(filas) {
+    const liq = filas.filter(f => !f.SeLiquidaAparte);
+    const s = (arr, fn) => arr.reduce((t, f) => t + fn(f), 0);
+    const horas = s(filas, f => Number(f.totalHoras || 0));
+    const ord = s(liq, f => Number(f.horasOrdinarias || 0));
+    const hRec = s(liq, f => nomRecargos(f, 0)), vRec = s(liq, f => nomRecargos(f, 1));
+    const hExt = s(liq, f => nomExtras(f, 0)), vExt = s(liq, f => nomExtras(f, 1));
+    const dev = s(liq, f => Number(f.totalDevengado || 0));
+    const conExtras = liq.filter(f => nomExtras(f, 0) > 0).length;
+    const aparte = filas.length - liq.length;
+    const avisos = filas.filter(f => f.SinParametrizar).length;
+    const cob = s(liq, f => Number(f.horasCobertura || 0));
+    // Horas de personas a las que les faltan datos (sueldo, empresa, parametrización): cuentan en horas pero no en pesos.
+    const sinValor = liq.filter(f => f.SinParametrizar);
+    const recSinValor = s(sinValor, f => nomRecargos(f, 0)), extSinValor = s(sinValor, f => nomExtras(f, 0));
+    const notaSinValor = h => h > 0 ? ` · <span class="nom-kpi-alerta">${fmtH(h)} h sin valorar (faltan datos)</span>` : '';
+    const sub = [];
+    if (conExtras) sub.push(`${conExtras} con horas extra`);
+    if (aparte) sub.push(`${aparte} se liquidan aparte`);
+    if (avisos) sub.push(`<span class="nom-kpi-alerta">${avisos} con avisos</span>`);
+    const tarjeta = (cls, icono, titulo, valor, detalle) =>
+        `<div class="nom-kpi ${cls}"><span class="nom-kpi-titulo"><i class="fas ${icono}" aria-hidden="true"></i> ${titulo}</span><strong class="nom-kpi-valor">${valor}</strong><span class="nom-kpi-detalle">${detalle}</span></div>`;
+    document.getElementById('nom-kpis').innerHTML =
+        tarjeta('', 'fa-users', 'Personas', filas.length, sub.join(' · ') || '&nbsp;') +
+        tarjeta('', 'fa-clock', 'Horas trabajadas', fmtH(horas) + ' h', `${iconoFranja('dia')} ${fmtH(ord)} h ordinarias diurnas`) +
+        tarjeta('nom-kpi-rec', 'fa-moon', 'Recargos', fmtPesos(vRec), `${fmtH(hRec)} h nocturnas, dominicales y festivas` + notaSinValor(recSinValor)) +
+        tarjeta('nom-kpi-ext', 'fa-bolt', 'Horas extra', fmtPesos(vExt), `${fmtH(hExt)} h` + (cob ? ` · ${fmtH(cob)} h de coberturas` : '') + notaSinValor(extSinValor)) +
+        tarjeta('nom-kpi-dev', 'fa-money-bill-wave', 'Devengado', fmtPesos(dev), 'Sueldo + recargos + extras');
+}
+
+// Resumen por servicio (enfermería) o área (médicos) de las filas visibles.
+function renderResumen(filas) {
+    const cont = document.getElementById('resumen');
+    if (!filas.length) { cont.innerHTML = '<p class="vacio">Sin resultados con estos filtros.</p>'; return; }
+    const grupos = {};
+    filas.forEach(f => {
+        const k = f.AreaServicio || '(sin área/servicio)';
+        const g = grupos[k] || (grupos[k] = { area: k, personas: 0, horas: 0, hRec: 0, hExt: 0, vRec: 0, vExt: 0, dev: 0, neto: 0, conNeto: false });
+        g.personas++;
+        g.horas += Number(f.totalHoras || 0);
+        if (f.SeLiquidaAparte) return;
+        g.hRec += nomRecargos(f, 0); g.vRec += nomRecargos(f, 1);
+        g.hExt += nomExtras(f, 0); g.vExt += nomExtras(f, 1);
+        g.dev += Number(f.totalDevengado || 0);
+        if (f.alcance !== 'recargos') { g.neto += Number(f.totalNeto || 0); g.conNeto = true; }
+    });
+    const lista = Object.values(grupos).sort((a, b) => a.area.localeCompare(b.area, 'es'));
+    const conNeto = lista.some(g => g.conNeto);
+    const tot = lista.reduce((t, g) => { Object.keys(t).forEach(k => { t[k] += g[k]; }); return t; }, { personas: 0, horas: 0, hRec: 0, hExt: 0, vRec: 0, vExt: 0, dev: 0, neto: 0 });
+    const fila = (g, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td class="nom-txt">${paramEsc(g.area)}</td><td class="nom-num">${g.personas}</td><td class="nom-num">${fmtH(g.horas)}</td>
+        <td class="nom-num nom-rec">${fmtH(g.hRec)}</td><td class="nom-num nom-rec">${fmtPesos(g.vRec)}</td>
+        <td class="nom-num nom-ext">${fmtH(g.hExt)}</td><td class="nom-num nom-ext">${fmtPesos(g.vExt)}</td>
+        <td class="nom-num nom-fuerte">${fmtPesos(g.dev)}</td>${conNeto ? `<td class="nom-num">${g.conNeto === false ? '—' : fmtPesos(g.neto)}</td>` : ''}</tr>`;
+    cont.innerHTML = `<div class="table-responsive"><table class="nom-tabla nom-resumen"><thead>
+        <tr class="nom-grupos"><th rowspan="2" class="nom-txt">${fuenteActual === 'enfermeria' ? 'Servicio' : 'Área'}</th><th rowspan="2" class="nom-num">Personas</th><th rowspan="2" class="nom-num">Horas</th>
+        <th colspan="2" class="nom-g-rec"><i class="fas fa-moon" aria-hidden="true"></i> Recargos</th><th colspan="2" class="nom-g-ext"><i class="fas fa-bolt" aria-hidden="true"></i> Horas extra</th><th rowspan="2" class="nom-num">Devengado</th>${conNeto ? '<th rowspan="2" class="nom-num">Neto</th>' : ''}</tr>
+        <tr class="nom-cols"><th class="nom-num nom-rec">Horas</th><th class="nom-num nom-rec">Valor</th><th class="nom-num nom-ext">Horas</th><th class="nom-num nom-ext">Valor</th></tr>
+        </thead><tbody>${lista.map(g => fila(g)).join('')}</tbody>
+        ${lista.length > 1 ? `<tfoot>${fila(Object.assign({ area: 'Total' }, tot), 'nom-total')}</tfoot>` : ''}</table></div>`;
 }
 
 function renderDetalle(detalle, fechaInicio) {
-    if (detalle.length === 0) { document.getElementById('detalle').innerHTML = '<p class="vacio">Sin resultados.</p>'; return; }
-    const esEnf = fuenteActual === 'enfermeria';
-    let html = '<div class="table-responsive"><table><thead><tr><th>Nombre</th><th>Área/Servicio</th><th>Ord.</th><th>R.Noct</th><th>R.Fest.D</th><th>R.Fest.N</th>' +
-        (esEnf ? '<th title="Festivo diurno habitual">Hab.D</th><th title="Festivo nocturno habitual">Hab.N</th>' : '') +
-        '<th>Ext.D</th><th>Ext.N</th><th>Ext.Fest.D</th><th>Ext.Fest.N</th><th>Devengado</th><th>Deducciones</th><th>Neto</th><th></th></tr></thead><tbody>';
-    detalle.forEach((f, i) => {
-        const motivo = (f.Pendiente && f.Pendiente.length) ? f.Pendiente.join(' ') : 'Sin sueldo base o sin empresa/parametrización asignada';
-        const alerta = f.SinParametrizar ? ` <span class="aviso" title="${paramEsc(motivo)}">⚠</span>` : '';
-        const hab = esEnf
-            ? `<td>${fmt(f.horasFestivoDiurnoHabitual || 0)}</td><td>${fmt(f.horasFestivoNocturnoHabitual || 0)}</td>` : '';
-        const colilla = esEnf && f.liquidacionDisponible !== false && f.sueldoDevengado !== undefined
-            ? `<button class="btn btn-outline btn-sm" onclick="verColilla(${i})">Colilla</button> ` : '';
-        html += `<tr>
-            <td>${f.NombreMedico}${alerta}</td><td>${f.AreaServicio}</td>
-            <td>${fmt(f.horasOrdinarias)}</td><td>${fmt(f.horasRecargoNocturno)}</td>
-            <td>${fmt(f.horasRecargoFestivoDiurno)}</td><td>${fmt(f.horasRecargoFestivoNocturno)}</td>${hab}
-            <td>${fmt(f.horasExtraDiurna)}</td><td>${fmt(f.horasExtraNocturna)}</td>
-            <td>${fmt(f.horasExtraFestivaDiurna)}</td><td>${fmt(f.horasExtraFestivaNocturna)}</td>
-            <td>$${fmt(f.totalDevengado)}</td><td>${f.alcance === 'recargos' ? '—' : '$' + fmt(f.totalDeducciones)}</td><td>${f.alcance === 'recargos' ? '—' : '$' + fmt(f.totalNeto)}</td>
-            <td style="white-space:nowrap">${colilla}${botonGuardarNomina(f, i, esEnf)}</td>
-        </tr>`;
-    });
-    html += '</tbody></table></div>';
-    document.getElementById('detalle').innerHTML = html;
     window._detalleActual = detalle;
     window._fechaInicioActual = fechaInicio;
+    const cont = document.getElementById('detalle');
+    if (!detalle.length) { cont.innerHTML = '<p class="vacio">Sin resultados con estos filtros.</p>'; return; }
+    const esEnf = fuenteActual === 'enfermeria';
+    const todas = (window._nomDatos && window._nomDatos.detalle) || detalle;
+    // Las columnas de festivo habitual y de deducciones/neto solo se muestran si alguna empresa las usa en este cálculo.
+    const conHab = todas.some(f => (f.festivos && f.festivos.aplica) || nomSuma(f, NOM_HAB, 0) > 0);
+    const conNeto = todas.some(f => f.alcance !== 'recargos' && !f.SeLiquidaAparte);
+    const rec = conHab ? NOM_REC.concat(NOM_HAB) : NOM_REC;
+    const nValores = conNeto ? 5 : 3;
+    const celdaH = (v, cls) => Number(v || 0) > 0
+        ? `<td class="nom-num ${cls}">${fmtH(v)}</td>`
+        : `<td class="nom-num ${cls} nom-cero">0</td>`;
+    const vacia = cls => `<td class="nom-num ${cls} nom-cero">—</td>`;
+    // Selección para guardar varias a la vez (solo enfermería y con permiso de guardar).
+    const conSeleccion = esEnf && !!(window.NOMINA_PERM && window.NOMINA_PERM.guardar);
+    if (!window._nomSel) window._nomSel = new Set();
+    const elegibles = detalle.filter(f => nomPuedeGuardarFila(f));
+    const todasMarcadas = elegibles.length > 0 && elegibles.every(f => window._nomSel.has(String(f.IdMedico)));
+
+    let h = barraAccionesDetalle(conSeleccion, elegibles.length) +
+        '<div class="table-responsive nom-tabla-wrap"><table class="nom-tabla nom-detalle"><thead>' +
+        '<tr class="nom-grupos"><th rowspan="2" class="nom-persona">' +
+        (conSeleccion ? `<label class="nom-sel" title="Seleccionar todas las que se pueden guardar"><input type="checkbox" id="nom-sel-todas" ${todasMarcadas ? 'checked' : ''} ${elegibles.length ? '' : 'disabled'}></label>` : '') +
+        'Persona</th>' +
+        '<th rowspan="2" class="nom-num nom-th-cat" title="Total de horas trabajadas en el mes"><span class="nom-th-ic"><i class="fas fa-clock nom-ic" aria-hidden="true"></i></span><span>Horas</span></th>' +
+        `<th rowspan="2" class="nom-num nom-th-cat" title="Horas ordinarias diurnas en día hábil (van en el sueldo)"><span class="nom-th-ic">${iconoFranja('dia')}</span><span>Ord.</span></th>` +
+        `<th colspan="${rec.length}" class="nom-g-rec"><i class="fas fa-moon" aria-hidden="true"></i> Recargos (horas)</th>` +
+        `<th colspan="${NOM_EXT.length}" class="nom-g-ext"><i class="fas fa-bolt" aria-hidden="true"></i> Horas extra</th>` +
+        `<th colspan="${nValores}" class="nom-g-val"><i class="fas fa-money-bill-wave" aria-hidden="true"></i> Valores</th><th rowspan="2" class="nom-acc"></th></tr>` +
+        '<tr class="nom-cols">' +
+        rec.map(d => thCategoria(d, 'nom-rec')).join('') +
+        NOM_EXT.map(d => thCategoria(d, 'nom-ext')).join('') +
+        '<th class="nom-num nom-rec">Recargos</th><th class="nom-num nom-ext">Extras</th><th class="nom-num">Devengado</th>' +
+        (conNeto ? '<th class="nom-num">Deducciones</th><th class="nom-num">Neto</th>' : '') +
+        '</tr></thead><tbody>';
+
+    const tot = { horas: 0, ord: 0, vRec: 0, vExt: 0, dev: 0, ded: 0, neto: 0 };
+    const totCat = {};
+    detalle.forEach((f, i) => {
+        const aparte = !!f.SeLiquidaAparte;
+        const sinValores = aparte || f.SinParametrizar;
+        const motivo = (f.Pendiente && f.Pendiente.length) ? f.Pendiente.join(' ') : 'Sin sueldo base o sin empresa/parametrización asignada';
+        const sigla = siglaEmpresa(f.Empresa);
+        const cob = Number(f.horasCobertura || 0);
+        const chips = (cob > 0 ? `<span class="nom-chip nom-chip-cob" title="Turnos hechos para cubrir novedades de otras personas">Cubrió ${fmtH(cob)} h · ${fmtH(f.horasCoberturaExtra || 0)} h extra</span>` : '') +
+            (aparte ? '<span class="nom-chip nom-chip-aparte" title="Especialidad que requiere liquidación: se paga aparte, sin recargos ni extras">Se liquida aparte</span>' : '') +
+            (f.SinParametrizar && !aparte ? `<span class="nom-chip nom-chip-aviso" title="${paramEsc(motivo)}">⚠ ${paramEsc(motivo)}</span>` : '');
+        const puedeSel = conSeleccion && nomPuedeGuardarFila(f);
+        const casilla = conSeleccion
+            ? `<label class="nom-sel" title="${puedeSel ? 'Seleccionar para guardar' : 'No se puede guardar: ' + (f.SinParametrizar ? 'faltan datos' : 'ya está aprobada o revisada')}"><input type="checkbox" data-nom-sel="${f.IdMedico}" ${puedeSel && window._nomSel.has(String(f.IdMedico)) ? 'checked' : ''} ${puedeSel ? '' : 'disabled'}></label>`
+            : '';
+        const persona = `<td class="nom-persona"><div class="nom-nombre">${casilla}${paramEsc(f.NombreMedico)}</div>` +
+            `<div class="nom-sub">${sigla ? `<span class="nom-emp">${paramEsc(sigla)}</span>` : ''}${paramEsc(f.Perfil || '')}${f.AreaServicio ? ' · ' + paramEsc(f.AreaServicio) : ''}</div>` +
+            (chips ? `<div class="nom-chips">${chips}</div>` : '') + '</td>';
+
+        tot.horas += Number(f.totalHoras || 0);
+        let celdas = `<td class="nom-num nom-fuerte">${fmtH(f.totalHoras)}</td>`;
+        if (aparte) {
+            celdas += vacia('') + rec.map(() => vacia('nom-rec')).join('') + NOM_EXT.map(() => vacia('nom-ext')).join('');
+        } else {
+            tot.ord += Number(f.horasOrdinarias || 0);
+            celdas += celdaH(f.horasOrdinarias, '') +
+                rec.map(d => { totCat[d[0]] = (totCat[d[0]] || 0) + Number(f[d[0]] || 0); return celdaH(f[d[0]], 'nom-rec'); }).join('') +
+                NOM_EXT.map(d => { totCat[d[0]] = (totCat[d[0]] || 0) + Number(f[d[0]] || 0); return celdaH(f[d[0]], 'nom-ext'); }).join('');
+        }
+        if (sinValores) {
+            celdas += vacia('nom-rec') + vacia('nom-ext') + vacia('') + (conNeto ? vacia('') + vacia('') : '');
+        } else {
+            const vRec = nomRecargos(f, 1), vExt = nomExtras(f, 1);
+            tot.vRec += vRec; tot.vExt += vExt; tot.dev += Number(f.totalDevengado || 0);
+            const soloRec = f.alcance === 'recargos';
+            if (!soloRec) { tot.ded += Number(f.totalDeducciones || 0); tot.neto += Number(f.totalNeto || 0); }
+            celdas += `<td class="nom-num nom-rec">$${fmt(vRec)}</td><td class="nom-num nom-ext">$${fmt(vExt)}</td>` +
+                `<td class="nom-num nom-fuerte">$${fmt(f.totalDevengado)}</td>` +
+                (conNeto ? (soloRec ? vacia('') + vacia('') : `<td class="nom-num">$${fmt(f.totalDeducciones)}</td><td class="nom-num nom-fuerte">$${fmt(f.totalNeto)}</td>`) : '');
+        }
+        const colilla = !aparte && f.liquidacionDisponible !== false && f.sueldoDevengado !== undefined
+            ? `<button class="btn btn-outline btn-sm" onclick="verColilla(${i})">Colilla</button> ` : '';
+        h += `<tr${aparte ? ' class="nom-fila-aparte"' : ''}>${persona}${celdas}<td class="nom-acc">${colilla}${botonGuardarNomina(f, i, esEnf)}</td></tr>`;
+    });
+    h += '</tbody>';
+    if (detalle.length > 1) {
+        h += '<tfoot><tr class="nom-total"><td class="nom-persona">Total (' + detalle.length + ' personas)</td>' +
+            `<td class="nom-num">${fmtH(tot.horas)}</td><td class="nom-num">${fmtH(tot.ord)}</td>` +
+            rec.map(d => `<td class="nom-num nom-rec">${fmtH(totCat[d[0]] || 0)}</td>`).join('') +
+            NOM_EXT.map(d => `<td class="nom-num nom-ext">${fmtH(totCat[d[0]] || 0)}</td>`).join('') +
+            `<td class="nom-num nom-rec">$${fmt(tot.vRec)}</td><td class="nom-num nom-ext">$${fmt(tot.vExt)}</td><td class="nom-num">$${fmt(tot.dev)}</td>` +
+            (conNeto ? `<td class="nom-num">$${fmt(tot.ded)}</td><td class="nom-num">$${fmt(tot.neto)}</td>` : '') +
+            '<td></td></tr></tfoot>';
+    }
+    cont.innerHTML = h + '</table></div>';
+    actualizarBarraGuardado();
+}
+
+// ---------- Guardar varias liquidaciones a la vez y exportar a Excel ----------
+
+// ¿Se puede guardar la liquidación de esta fila? Enfermería, con permiso, sin datos faltantes y sin aprobar ni revisar.
+function nomPuedeGuardarFila(f) {
+    if (fuenteActual !== 'enfermeria' || !(window.NOMINA_PERM && window.NOMINA_PERM.guardar)) return false;
+    if (f.SinParametrizar || f.SeLiquidaAparte) return false;
+    const fl = window._flujo && window._flujo.porMedico ? window._flujo.porMedico[f.IdMedico] : null;
+    return !(fl && (fl.Situacion === 'aprobada' || fl.Situacion === 'revisada'));
+}
+
+// Barra sobre el detalle: guardar seleccionadas / todas (si se puede) y exportar a Excel lo que se ve.
+function barraAccionesDetalle(conSeleccion, nElegibles) {
+    const guardar = conSeleccion
+        ? `<div class="nom-acc-guardar">
+             <button type="button" class="btn btn-primary btn-sm" id="nom-guardar-sel" onclick="guardarVariasNomina('seleccion')" disabled><i class="fas fa-save" aria-hidden="true"></i> Guardar seleccionadas (<span id="nom-n-sel">0</span>)</button>
+             <button type="button" class="btn btn-outline btn-sm" id="nom-guardar-todas" onclick="guardarVariasNomina('todas')" ${nElegibles ? '' : 'disabled'}><i class="fas fa-layer-group" aria-hidden="true"></i> Guardar todas (${nElegibles})</button>
+           </div>`
+        : '<div></div>';
+    return `<div class="nom-acciones-detalle">${guardar}
+        <button type="button" class="btn btn-outline btn-sm nom-btn-excel" onclick="exportarExcelNomina()" title="Descarga en Excel las personas que se ven en la tabla (con los filtros aplicados)"><i class="fas fa-file-excel" aria-hidden="true"></i> Exportar a Excel</button>
+    </div>`;
+}
+
+function actualizarBarraGuardado() {
+    const n = document.getElementById('nom-n-sel');
+    if (!n) return;
+    const elegibles = (window._detalleActual || []).filter(f => nomPuedeGuardarFila(f));
+    const marcadas = elegibles.filter(f => window._nomSel.has(String(f.IdMedico))).length;
+    n.textContent = marcadas;
+    document.getElementById('nom-guardar-sel').disabled = marcadas === 0;
+    const todas = document.getElementById('nom-sel-todas');
+    if (todas) {
+        todas.checked = elegibles.length > 0 && marcadas === elegibles.length;
+        todas.indeterminate = marcadas > 0 && marcadas < elegibles.length;
+    }
+}
+
+// Casillas del detalle (delegado: la tabla se vuelve a pintar con cada filtro).
+document.addEventListener('change', function (ev) {
+    const t = ev.target;
+    if (!t || !document.getElementById('detalle') || !document.getElementById('detalle').contains(t)) return;
+    if (t.id === 'nom-sel-todas') {
+        (window._detalleActual || []).filter(f => nomPuedeGuardarFila(f)).forEach(f => {
+            if (t.checked) window._nomSel.add(String(f.IdMedico)); else window._nomSel.delete(String(f.IdMedico));
+        });
+        document.querySelectorAll('#detalle input[data-nom-sel]:not(:disabled)').forEach(c => { c.checked = t.checked; });
+        actualizarBarraGuardado();
+    } else if (t.hasAttribute('data-nom-sel')) {
+        if (t.checked) window._nomSel.add(t.getAttribute('data-nom-sel')); else window._nomSel.delete(t.getAttribute('data-nom-sel'));
+        actualizarBarraGuardado();
+    }
+});
+
+const NOM_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+// Guarda varias liquidaciones (las seleccionadas o todas las que se ven y se pueden guardar), en lotes de 20 para no
+// pasar el tiempo máximo del servidor. El servidor recalcula cada una y aplica las mismas reglas que al guardar de a una.
+async function guardarVariasNomina(modo) {
+    const elegibles = (window._detalleActual || []).filter(f => nomPuedeGuardarFila(f));
+    const filas = modo === 'todas' ? elegibles : elegibles.filter(f => window._nomSel.has(String(f.IdMedico)));
+    if (!filas.length) { Swal.fire('Nada para guardar', 'No hay liquidaciones que se puedan guardar con esta selección.', 'info'); return; }
+    const inicio = window._fechaInicioActual;
+    const mesTxt = NOM_MESES[Number(inicio.slice(5, 7)) - 1] + ' de ' + inicio.slice(0, 4);
+    const reemplazan = filas.filter(f => (window._flujo.porMedico[f.IdMedico] || {}).Situacion === 'guardada').length;
+    const ok = await Swal.fire({
+        icon: 'question',
+        title: `¿Guardar ${filas.length} liquidaci${filas.length === 1 ? 'ón' : 'ones'} de ${mesTxt}?`,
+        html: `<p style="text-align:left">Se guarda la liquidación del mes de cada persona, recalculada en el servidor.` +
+            (reemplazan ? ` <b>${reemplazan}</b> ya estaba${reemplazan === 1 ? '' : 'n'} guardada${reemplazan === 1 ? '' : 's'} y se reemplaza${reemplazan === 1 ? '' : 'n'} con el cálculo actual.` : '') +
+            ' Las aprobadas o revisadas no se tocan. Con la liquidación guardada, los turnos de ese mes de la persona ya no se pueden cambiar.</p>',
+        showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar'
+    });
+    if (!ok.isConfirmed) return;
+
+    const total = filas.length;
+    Swal.fire({
+        title: 'Guardando liquidaciones…',
+        html: `<div class="nom-progreso"><div class="nom-progreso-barra" id="nom-prog-barra"></div></div><p id="nom-prog-texto" style="margin:8px 0 0">0 de ${total}</p>`,
+        allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false
+    });
+    const resultados = [];
+    for (let i = 0; i < total; i += 20) {
+        const lote = filas.slice(i, i + 20);
+        const fd = new FormData();
+        fd.append('FechaInicio', inicio.slice(0, 7) + '-01');
+        fd.append('IdMedicos', JSON.stringify(lote.map(f => f.IdMedico)));
+        let r = null;
+        try { r = await fetch(`${ENDPOINT_NOMINA}?Accion=GuardarLote`, { method: 'POST', body: fd }).then(x => x.json()); } catch (e) { r = null; }
+        if (r && r.success && Array.isArray(r.resultados)) {
+            resultados.push(...r.resultados);
+        } else {
+            lote.forEach(f => resultados.push({ IdMedico: f.IdMedico, success: false, message: (r && r.message) || 'No se pudo comunicar con el servidor.' }));
+        }
+        const hechas = Math.min(i + 20, total);
+        const barra = document.getElementById('nom-prog-barra'), texto = document.getElementById('nom-prog-texto');
+        if (barra) barra.style.width = Math.round(hechas / total * 100) + '%';
+        if (texto) texto.textContent = `${hechas} de ${total}`;
+    }
+
+    const nombre = id => ((window._nomDatos.detalle || []).find(f => String(f.IdMedico) === String(id)) || {}).NombreMedico || ('Persona ' + id);
+    const bien = resultados.filter(r => r.success), mal = resultados.filter(r => !r.success);
+    const reemplazadas = bien.filter(r => r.reemplazada).length;
+    window._nomSel.clear();
+    await cargarFlujoNomina(window._fechaInicioActual);
+    renderNomina();
+    Swal.fire({
+        icon: mal.length ? (bien.length ? 'warning' : 'error') : 'success',
+        title: mal.length ? 'Guardado con observaciones' : 'Liquidaciones guardadas',
+        html: `<p>Guardadas: <b>${bien.length}</b>${reemplazadas ? ` (${reemplazadas} reemplazaron una anterior)` : ''}.` +
+            (mal.length ? ` No guardadas: <b>${mal.length}</b>.</p><ul style="text-align:left;max-height:240px;overflow:auto;font-size:13px">` +
+                mal.slice(0, 50).map(r => `<li><b>${paramEsc(nombre(r.IdMedico))}</b>: ${paramEsc(r.message || 'Error')}</li>`).join('') +
+                (mal.length > 50 ? `<li>… y ${mal.length - 50} más</li>` : '') + '</ul>' : '</p>')
+    });
+}
+
+// Descarga en Excel lo que se ve en el detalle (mismos parámetros del último cálculo y los filtros de la pantalla).
+async function exportarExcelNomina() {
+    const p = window._nomParams;
+    if (!p || !window._nomDatos) return;
+    const q = new URLSearchParams({ Accion: 'Exportar', Fuente: p.fuente, FechaInicio: p.inicio, FechaFin: p.fin });
+    if (p.area) q.set('IdAreaServicio', p.area);
+    if (p.empresa) q.set('IdEmpresa', p.empresa);
+    const visibles = window._detalleActual || [];
+    if (visibles.length < (window._nomDatos.detalle || []).length) q.set('Ids', visibles.map(f => f.IdMedico).join(','));
+    const btn = document.querySelector('.nom-btn-excel');
+    if (btn) btn.disabled = true;
+    try {
+        const resp = await fetch(`${ENDPOINT_NOMINA}?${q.toString()}`);
+        const tipo = resp.headers.get('Content-Type') || '';
+        if (!resp.ok || tipo.indexOf('json') !== -1) {
+            const j = await resp.json().catch(() => ({}));
+            Swal.fire('No se pudo exportar', j.message || 'El servidor no generó el archivo.', 'error');
+            return;
+        }
+        const blob = await resp.blob();
+        const disp = resp.headers.get('Content-Disposition') || '';
+        const m = /filename="([^"]+)"/.exec(disp);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = m ? m[1] : 'nomina_recargos.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    } catch (e) {
+        Swal.fire('No se pudo exportar', 'No se pudo comunicar con el servidor.', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 // Colilla completa de una persona (enfermería): las categorías de hora con su factor y la cadena hasta el neto.
@@ -3390,8 +3864,11 @@ function verColilla(i) {
     const fila = (txt, val, clase) => `<tr${clase === 'tot' ? ' style="font-weight:700"' : ''}><td>${txt}</td><td style="text-align:right">${clase === 'neg' ? '− ' : ''}${pesosC(val)}</td></tr>`;
 
     let tipos = '<table style="width:100%; font-size:0.85rem"><thead><tr><th style="text-align:left">Concepto</th><th>Factor</th><th>Horas</th><th style="text-align:right">Valor</th></tr></thead><tbody>';
+    // Ícono de franja de cada concepto (sol, luna, calendario de festivo).
+    const ICONO_TIPO = { RecargoNocturno: 'noche', RecargoFestivoDiurno: 'fes-dia', RecargoFestivoNocturno: 'fes-noche', ExtraDiurna: 'dia', ExtraNocturna: 'noche',
+        ExtraFestivaDiurna: 'fes-dia', ExtraFestivaNocturna: 'fes-noche', FestivoDiurnoHabitual: 'fes-dia', FestivoNocturnoHabitual: 'fes-noche' };
     (f.tipos || []).forEach(t => {
-        tipos += `<tr${t.horas > 0 ? '' : ' style="opacity:.55"'}><td>${paramEsc(t.etiqueta)}</td><td style="text-align:center">${t.factor === null ? '—' : '× ' + Number(t.factor).toLocaleString('es-CO', {minimumFractionDigits: 2, maximumFractionDigits: 4})}</td><td style="text-align:center">${fmt(t.horas)}</td><td style="text-align:right">${t.valor === null ? '—' : pesosC(t.valor)}</td></tr>`;
+        tipos += `<tr${t.horas > 0 ? '' : ' style="opacity:.55"'}><td><span class="nom-colilla-ic">${iconoFranja(ICONO_TIPO[t.clave])}</span> ${paramEsc(t.etiqueta)}</td><td style="text-align:center">${t.factor === null ? '—' : '× ' + Number(t.factor).toLocaleString('es-CO', {minimumFractionDigits: 2, maximumFractionDigits: 4})}</td><td style="text-align:center">${fmt(t.horas)}</td><td style="text-align:right">${t.valor === null ? '—' : pesosC(t.valor)}</td></tr>`;
     });
     tipos += '</tbody></table>';
 
@@ -3424,12 +3901,15 @@ function verColilla(i) {
 
     const fest = f.festivos && f.festivos.aplica
         ? `<p>Fechas festivas trabajadas: <strong>${f.festivos.fechasTrabajadas}</strong> (límite con tarifa normal: ${f.festivos.limite})${f.festivos.tarifaHabitualAplicada ? ' — <strong>tarifa habitual aplicada</strong>' : ''}.</p>` : '';
+    // Turnos que cubrieron novedades de otra persona: cuántas horas fueron y cuántas se pagaron como extra.
+    const cobertura = Number(f.horasCobertura || 0) > 0
+        ? `<p>Coberturas de novedades: <strong>${fmtH(f.horasCobertura)} h</strong>, de ellas <strong>${fmtH(f.horasCoberturaExtra || 0)} h</strong> pagadas como extra.</p>` : '';
     Swal.fire({
         title: paramEsc(f.NombreMedico),
         width: 760,
         html: `<div style="text-align:left">
-            <p>${paramEsc(f.Empresa || 'Sin empresa')}${f.Contrato ? ' · ' + paramEsc(f.Contrato) : ''} · Sueldo base ${f.SalarioBase ? pesosC(f.SalarioBase) : '—'}${ORIGEN[f.OrigenSueldo] ? ' (' + ORIGEN[f.OrigenSueldo] + ')' : ''} · ${f.turnos} turnos · ${fmt(f.totalHoras)} h</p>
-            ${fest}${tipos}<hr>${cadena}</div>`,
+            <p>${paramEsc(f.Empresa || 'Sin empresa')}${f.Contrato ? ' · ' + paramEsc(f.Contrato) : ''}${f.Perfil ? ' · ' + paramEsc(f.Perfil) : ''} · Sueldo base ${f.SalarioBase ? pesosC(f.SalarioBase) : '—'}${ORIGEN[f.OrigenSueldo] ? ' (' + ORIGEN[f.OrigenSueldo] + ')' : ''} · ${f.turnos} turnos · ${fmtH(f.totalHoras)} h</p>
+            ${fest}${cobertura}${tipos}<hr>${cadena}</div>`,
         confirmButtonText: 'Cerrar'
     });
 }
@@ -3445,7 +3925,7 @@ async function guardarFila(i) {
     const resp = await fetch('../Controlador/ControladorNominaRecargos.php?Accion=Guardar', { method: 'POST', body: fd }).then(r => r.json());
     if (resp.success) {
         await Swal.fire('Guardado', `Liquidación de ${fila.NombreMedico} guardada (registro de nómina #${resp.IdNomina}).${resp.reemplazada ? ' Reemplaza la anterior.' : ''}`, 'success');
-        if (mesEnf) { await cargarFlujoNomina(window._fechaInicioActual); renderDetalle(window._detalleActual, window._fechaInicioActual); }
+        if (mesEnf) { await cargarFlujoNomina(window._fechaInicioActual); renderNomina(); }
     } else {
         Swal.fire('Error', resp.message || 'No se pudo guardar', 'error');
     }
@@ -3463,8 +3943,9 @@ function insigniaFlujo(sit) {
 
 // En enfermería, el botón de cada persona depende de en qué paso va su liquidación del mes.
 function botonGuardarNomina(f, i, esEnf) {
-    const puedeGuardar = !esEnf || (window.NOMINA_PERM && window.NOMINA_PERM.guardar);
-    if (!esEnf) return `<button class="btn btn-primary btn-sm" onclick="guardarFila(${i})" ${f.SinParametrizar ? 'disabled' : ''}>Guardar</button>`;
+    // Médicos: solo se calcula (no hay flujo de aprobación para su liquidación).
+    if (!esEnf) return '';
+    const puedeGuardar = window.NOMINA_PERM && window.NOMINA_PERM.guardar;
     const fl = window._flujo.porMedico[f.IdMedico];
     const sit = fl ? fl.Situacion : null;
     if (sit === 'aprobada' || sit === 'revisada') return insigniaFlujo(sit);
@@ -3571,7 +4052,7 @@ function toastNomina(texto) {
 
 async function refrescarNomina() {
     await cargarFlujoNomina(window._fechaInicioActual || null);
-    if (window._detalleActual && window._fechaInicioActual) renderDetalle(window._detalleActual, window._fechaInicioActual);
+    if (window._nomDatos && window._fechaInicioActual) renderNomina();
 }
 
 // ==================== Parametrizacion Nomina (antes Vista/ParametrizacionNomina.php, pagina standalone) ====================
@@ -3814,6 +4295,12 @@ async function cargarTramosLey() {
                 </div></div>`;
         });
         cont.innerHTML = html;
+        if (nominaLimitadaEmpresa()) {
+            // Comunes a todas las empresas: un usuario limitado solo los consulta.
+            cont.querySelectorAll('button').forEach(b => b.remove());
+            cont.querySelectorAll('input').forEach(i => { i.disabled = true; });
+            cont.insertAdjacentHTML('afterbegin', '<p class="vacio">Los tramos de ley son comunes a todas las empresas: solo los cambia un usuario que ve todas.</p>');
+        }
     } catch (e) {
         cont.innerHTML = `<p class="vacio aviso">${paramEsc(e.message || 'No se pudieron leer los tramos')}</p>`;
     }
@@ -4091,9 +4578,13 @@ async function eliminarNovedad(id) {
 async function cargarFestivos() {
     const data = await fetch('../Controlador/ControladorFestivo.php?Accion=Listar').then(r => r.json());
     const tbody = document.querySelector('#tabla-festivos tbody');
+    // Los festivos son comunes a todas las empresas: un usuario limitado solo los consulta.
+    const soloLectura = nominaLimitadaEmpresa();
+    const formAgregar = document.getElementById('festivo-fecha') && document.getElementById('festivo-fecha').closest('.form-row');
+    if (formAgregar) formAgregar.style.display = soloLectura ? 'none' : '';
     tbody.innerHTML = data.map(f => `<tr>
         <td>${f.Fecha}</td><td>${f.Descripcion || ''}</td>
-        <td><button class="btn btn-outline btn-sm" onclick="quitarFestivo(${f.IdFestivo})">Quitar</button></td>
+        <td>${soloLectura ? '' : `<button class="btn btn-outline btn-sm" onclick="quitarFestivo(${f.IdFestivo})">Quitar</button>`}</td>
     </tr>`).join('');
 }
 
@@ -4112,7 +4603,8 @@ async function agregarFestivo() {
 async function quitarFestivo(id) {
     const fd = new FormData();
     fd.append('IdFestivo', id);
-    await fetch('../Controlador/ControladorFestivo.php?Accion=Eliminar', { method: 'POST', body: fd });
+    const resp = await fetch('../Controlador/ControladorFestivo.php?Accion=Eliminar', { method: 'POST', body: fd }).then(r => r.json()).catch(() => null);
+    if (resp && resp.success === false && resp.message) Swal.fire('No se pudo quitar', resp.message, 'error');
     cargarFestivos();
 }
 

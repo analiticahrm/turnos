@@ -39,6 +39,15 @@ function exigirSobreSolicitud($cambios, $codigoAccion, $idSolicitud) {
     $s = $cambios->solicitud($idSolicitud);
     if (!$s) responder(['success' => false, 'message' => 'La solicitud no existe.'], 404);
     Permisos::exigir($codigoAccion, (int)$s['IdServicio']);
+    if (!solicitudDeSusEmpresas($GLOBALS['conexion'], $s)) responder(['success' => false, 'message' => 'Esa solicitud no involucra personal de las empresas a tu cargo.'], 403);
+}
+
+// Limitado por empresa: una solicitud le concierne si quien la pide o su compañero es de sus empresas.
+function solicitudDeSusEmpresas($conexion, array $s) {
+    if (!Permisos::limitadoPorEmpresaEnTurnos()) return true;
+    $mapa = Permisos::empresasDePersonas($conexion, [$s['IdMedicoSolicitante'] ?? 0, $s['IdMedicoCompanero'] ?? 0]);
+    return Permisos::puedeEmpresa($mapa[(int)($s['IdMedicoSolicitante'] ?? 0)] ?? null)
+        || Permisos::puedeEmpresa($mapa[(int)($s['IdMedicoCompanero'] ?? 0)] ?? null);
 }
 
 try {
@@ -48,7 +57,11 @@ try {
             $filtro = $entrada['Filtro'] ?? 'por_aprobar';
             $validos = ['por_aprobar', 'en_tramite', 'todas', 'aprobada', 'rechazada_coordinacion', 'rechazada_companero', 'cancelada', 'vencida', 'revertida'];
             if (!in_array($filtro, $validos, true)) $filtro = 'por_aprobar';
-            responder(['success' => true, 'solicitudes' => $cambios->bandeja(Permisos::serviciosPermitidos('cambios.bandeja'), $filtro),
+            $bandeja = $cambios->bandeja(Permisos::serviciosPermitidos('cambios.bandeja'), $filtro);
+            if (Permisos::limitadoPorEmpresaEnTurnos()) {
+                $bandeja = array_values(array_filter($bandeja, function ($s) use ($conexion) { return solicitudDeSusEmpresas($conexion, $s); }));
+            }
+            responder(['success' => true, 'solicitudes' => $bandeja,
                 'puede' => ['resolver' => Permisos::tiene('cambios.resolver'), 'revertir' => Permisos::tiene('cambios.revertir'), 'otorgarCupo' => Permisos::tieneGlobal('cambios.cupo_otorgar')]]);
             break;
 
@@ -87,7 +100,10 @@ try {
             $anio = entero($entrada['Anio'] ?? '') ?: (int)date('Y');
             $mes = entero($entrada['Mes'] ?? '') ?: (int)date('n');
             if (!CuadroTurnos::periodoValido($anio, $mes)) responder(['success' => false, 'message' => 'Período no válido.'], 400);
-            responder(['success' => true, 'anio' => $anio, 'mes' => $mes, 'cupos' => $cambios->cuposDelMes(Permisos::serviciosPermitidos('cambios.bandeja'), $anio, $mes),
+            responder(['success' => true, 'anio' => $anio, 'mes' => $mes,
+                'cupos' => Permisos::limitadoPorEmpresaEnTurnos()
+                    ? Permisos::filtrarPorEmpresaDePersona($conexion, $cambios->cuposDelMes(Permisos::serviciosPermitidos('cambios.bandeja'), $anio, $mes))
+                    : $cambios->cuposDelMes(Permisos::serviciosPermitidos('cambios.bandeja'), $anio, $mes),
                 'puedeOtorgar' => Permisos::tieneGlobal('cambios.cupo_otorgar')]);
             break;
 

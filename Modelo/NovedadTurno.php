@@ -60,18 +60,26 @@ class NovedadTurno {
         $desde = sprintf('%04d-%02d-01', $anio, $mes);
         $hasta = date('Y-m-t', strtotime($desde));
 
-        $st = $this->_c->prepare("SELECT m.IdMedico, m.NombreMedico, MIN(pe.IdEnfPer) AS IdEnfPer, MIN(p.DescripcionPerfil) AS DescripcionPerfil
-            FROM servicioapoyoenfermero sa
-            INNER JOIN medico m ON m.IdMedico = sa.IdMedico
+        // Personal del servicio (servicio principal) y de apoyo (servicioapoyoenfermero), sin la persona de la novedad.
+        $st = $this->_c->prepare("SELECT m.IdMedico, m.NombreMedico, MIN(pe.IdEnfPer) AS IdEnfPer, MIN(p.DescripcionPerfil) AS DescripcionPerfil,
+                MIN(p.IdPerfil) AS IdPerfil, MAX(x.EsPrincipal) AS EsPrincipal
+            FROM (SELECT se.IdMedico, 1 AS EsPrincipal FROM servicioenfermero se WHERE se.IdServicio = :s1
+                  UNION ALL
+                  SELECT sa.IdMedico, 0 AS EsPrincipal FROM servicioapoyoenfermero sa WHERE sa.IdServicio = :s2) x
+            INNER JOIN medico m ON m.IdMedico = x.IdMedico
             INNER JOIN perfilenfermero pe ON pe.IdMedico = m.IdMedico
             INNER JOIN perfil p ON p.IdPerfil = pe.IdPerfil
-            WHERE sa.IdServicio = :s AND (m.EstadoMedico = 1 OR m.EstadoMedico IS NULL) AND m.IdMedico <> :orig
+            WHERE (m.EstadoMedico = 1 OR m.EstadoMedico IS NULL) AND m.IdMedico <> :orig
             GROUP BY m.IdMedico, m.NombreMedico
             ORDER BY m.NombreMedico");
-        $st->bindValue(':s', (int)$t['IdServicio'], PDO::PARAM_INT);
+        $st->bindValue(':s1', (int)$t['IdServicio'], PDO::PARAM_INT);
+        $st->bindValue(':s2', (int)$t['IdServicio'], PDO::PARAM_INT);
         $st->bindValue(':orig', (int)$t['IdMedico'], PDO::PARAM_INT);
         $st->execute();
         $candidatos = $st->fetchAll(PDO::FETCH_ASSOC);
+        $pf = $this->_c->prepare("SELECT IdPerfil FROM perfilenfermero WHERE IdEnfPer = :e");
+        $pf->execute([':e' => (int)$t['IdEnfPer']]);
+        $perfilOriginal = (int)$pf->fetchColumn();
 
         $carga = $this->_c->prepare("SELECT COUNT(*) AS Turnos, COALESCE(SUM(tt.Horas), 0) AS Horas,
                 COALESCE(SUM(UPPER(tt.Codigo) = 'N'), 0) AS Noches
@@ -86,14 +94,57 @@ class NovedadTurno {
                 $razon = 'Ya tiene turno ese día';
             } elseif ($turnos->hayCruce($c['IdEnfPer'], $t['FechaHoraInicio'], $t['FechaHoraFin'])) {
                 $razon = 'Se cruza con otro turno suyo';
+            } else {
+                $razon = $this->descansoPostNoche((int)$c['IdMedico'], $t['FechaHoraInicio'], $t['FechaHoraFin']);
             }
             $carga->execute([':m' => (int)$c['IdMedico'], ':d' => $desde, ':h' => $hasta]);
             $k = $carga->fetch(PDO::FETCH_ASSOC);
             $r[] = ['IdMedico' => (int)$c['IdMedico'], 'IdEnfPer' => (int)$c['IdEnfPer'], 'Nombre' => $c['NombreMedico'], 'Perfil' => $c['DescripcionPerfil'],
+                'Origen' => (int)$c['EsPrincipal'] === 1 ? 'servicio' : 'apoyo',
+                'MismoPerfil' => $perfilOriginal > 0 && (int)$c['IdPerfil'] === $perfilOriginal,
                 'disponible' => $razon === null, 'razon' => $razon,
                 'turnosMes' => (int)$k['Turnos'], 'horasMes' => (float)$k['Horas'], 'nochesMes' => (int)$k['Noches']];
         }
+        // Primero quienes pueden cubrir, luego los del mismo perfil de la persona de la novedad, luego por nombre.
+        usort($r, function ($a, $b) {
+            if ($a['disponible'] !== $b['disponible']) return $a['disponible'] ? -1 : 1;
+            if ($a['MismoPerfil'] !== $b['MismoPerfil']) return $a['MismoPerfil'] ? -1 : 1;
+            return strcmp($a['Nombre'], $b['Nombre']);
+        });
         return $r;
+    }
+
+    // Regla de descanso después de una noche: quien hizo noche (un turno que pasa la medianoche) no puede hacer un turno
+    // de día al día siguiente; y, por lo mismo, no puede tomar una noche si al día siguiente tiene turno de día. Dos
+    // noches seguidas sí se permiten (las limita el máximo de noches de la empresa). Devuelve el motivo o null.
+    // $inicio/$fin: horario del turno que recibiría la persona. $ignorar: turnos a no tener en cuenta (el que se mueve).
+    public function descansoPostNoche($idMedico, $inicio, $fin, array $ignorar = []) {
+        $diaIni = substr((string)$inicio, 0, 10);
+        $esNoche = substr((string)$fin, 0, 10) > $diaIni;
+        $ignorar = array_values(array_filter(array_map('intval', $ignorar)));
+        $noIn = $ignorar ? ' AND te.IdTurnoEnfermeria NOT IN (' . implode(',', $ignorar) . ')' : '';
+        $activo = " AND (te.IdEstado IS NULL OR te.IdEstado = 1)";
+        if (!$esNoche) {
+            // ¿Tiene una noche que termina el mismo día en que empezaría este turno de día?
+            $q = $this->_c->prepare("SELECT te.FechaHoraFin FROM turno_enfermeria te INNER JOIN perfilenfermero pe ON pe.IdEnfPer = te.IdEnfPer
+                WHERE pe.IdMedico = :m AND DATE(te.FechaHoraFin) = :d AND DATE(te.FechaHoraInicio) < :d2" . $activo . $noIn . " LIMIT 1");
+            $q->execute([':m' => (int)$idMedico, ':d' => $diaIni, ':d2' => $diaIni]);
+            $finNoche = $q->fetchColumn();
+            if ($finNoche !== false) {
+                return 'Hizo noche el día anterior (salió a las ' . substr((string)$finNoche, 11, 5) . '): no puede hacer turno de día después';
+            }
+            return null;
+        }
+        // Es una noche: ¿tiene turno de día (que no sea otra noche) el día en que esta termina?
+        $diaFin = substr((string)$fin, 0, 10);
+        $q = $this->_c->prepare("SELECT te.FechaHoraInicio FROM turno_enfermeria te INNER JOIN perfilenfermero pe ON pe.IdEnfPer = te.IdEnfPer
+            WHERE pe.IdMedico = :m AND DATE(te.FechaHoraInicio) = :d AND DATE(te.FechaHoraFin) = :d2" . $activo . $noIn . " LIMIT 1");
+        $q->execute([':m' => (int)$idMedico, ':d' => $diaFin, ':d2' => $diaFin]);
+        $iniDia = $q->fetchColumn();
+        if ($iniDia !== false) {
+            return 'Tiene turno de día al día siguiente (entra a las ' . substr((string)$iniDia, 11, 5) . '): después de una noche no puede hacer día';
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ operaciones
@@ -228,6 +279,15 @@ class NovedadTurno {
             if ($modelo->tieneTurnoEseDia((int)$dest['IdEnfPer'], $fechaDestino, [(int)$idTurno])) {
                 $this->_c->rollBack();
                 return ['success' => false, 'message' => $dest['NombreMedico'] . ' ya tiene un turno (o una novedad) el ' . date('d/m/Y', strtotime($fechaDestino)) . ': libera esa celda primero.'];
+            }
+            // Descanso después de una noche, con el horario que tendría el turno en la fecha de destino.
+            $desplazamiento = (strtotime($fechaDestino) - strtotime($t['FechaTurnoEnfermeria']));
+            $iniDestino = date('Y-m-d H:i:s', strtotime($t['FechaHoraInicio']) + $desplazamiento);
+            $finDestino = date('Y-m-d H:i:s', strtotime($t['FechaHoraFin']) + $desplazamiento);
+            $descanso = $this->descansoPostNoche((int)$dest['IdMedico'], $iniDestino, $finDestino, [(int)$idTurno]);
+            if ($descanso !== null) {
+                $this->_c->rollBack();
+                return ['success' => false, 'message' => $dest['NombreMedico'] . ': ' . $descanso . '.'];
             }
 
             $cuadros = new CuadroTurnos($this->_c);
@@ -415,10 +475,13 @@ class NovedadTurno {
         if ((int)$p['IdMedico'] === (int)$t['IdMedico']) return ['success' => false, 'message' => 'Quien cubre no puede ser la misma persona de la novedad.'];
         if ($p['EstadoMedico'] !== null && (int)$p['EstadoMedico'] === 2) return ['success' => false, 'message' => $p['NombreMedico'] . ' está inactivo.'];
 
-        // Debe ser de APOYO del servicio del turno.
-        $ap = $this->_c->prepare("SELECT 1 FROM servicioapoyoenfermero WHERE IdMedico = :m AND IdServicio = :s");
-        $ap->execute([':m' => (int)$p['IdMedico'], ':s' => (int)$t['IdServicio']]);
-        if (!$ap->fetchColumn()) return ['success' => false, 'message' => $p['NombreMedico'] . ' no figura como apoyo en este servicio.'];
+        // Debe ser del servicio del turno (como principal) o figurar como apoyo en él.
+        $ap = $this->_c->prepare("SELECT 1 FROM servicioapoyoenfermero WHERE IdMedico = :m AND IdServicio = :s
+            UNION SELECT 1 FROM servicioenfermero WHERE IdMedico = :m2 AND IdServicio = :s2");
+        $ap->execute([':m' => (int)$p['IdMedico'], ':s' => (int)$t['IdServicio'], ':m2' => (int)$p['IdMedico'], ':s2' => (int)$t['IdServicio']]);
+        if (!$ap->fetchColumn()) return ['success' => false, 'message' => $p['NombreMedico'] . ' no es del servicio ni figura como apoyo en él.'];
+        $descanso = $this->descansoPostNoche((int)$p['IdMedico'], $t['FechaHoraInicio'], $t['FechaHoraFin']);
+        if ($descanso !== null) return ['success' => false, 'message' => $p['NombreMedico'] . ': ' . $descanso . '.'];
 
         $turnos = new TurnoEnfermeria($this->_c, '', $p['IdEnfPer'], $t['IdTipoTurno'], $t['FechaTurnoEnfermeria'], 1, 1,
             'Cobertura de novedad de ' . $t['NombreMedico'], $actor['nombre'], $actor['nombre'], (int)$t['IdServicio']);

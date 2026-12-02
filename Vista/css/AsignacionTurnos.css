@@ -1575,3 +1575,50 @@ body.dark-mode .at-chip.at-sello {
 tfoot.at-pie-oculto .at-pie-btn i {
   transform: rotate(-90deg);
 }
+
+/* Celular: la columna del nombre (230 px, fija a la izquierda) y la de "Horas" (fija a la derecha) ocupaban casi todo el
+   ancho y no dejaban ver los días. En pantallas angostas el nombre se reduce a ~125 px (con puntos suspensivos) y "Horas"
+   deja de estar fija: se desplaza con los días y se ve al final de la fila. */
+@media (max-width: 700px) {
+  #asignacion-turnos-content .grilla-turnos td.nombre,
+  #asignacion-turnos-content .grilla-turnos th.nombre {
+    min-width: 118px;
+    max-width: 128px;
+    width: 128px;
+    padding-left: 8px;
+    padding-right: 4px;
+  }
+  #asignacion-turnos-content .grilla-turnos td.nombre.at-emp-franja {
+    padding-left: 9px;
+  }
+  #asignacion-turnos-content .grilla-turnos td.nombre strong {
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+  #asignacion-turnos-content .grilla-turnos td.nombre small {
+    font-size: 0.64rem;
+    white-space: nowrap;
+  }
+  #asignacion-turnos-content .grilla-turnos th.at-horas,
+  #asignacion-turnos-content .grilla-turnos td.at-horas {
+    position: static;
+    min-width: 40px;
+    padding: 3px 5px;
+    border-left-width: 1px;
+  }
+  #asignacion-turnos-content .celda-turno {
+    min-width: 32px;
+  }
+  #asignacion-turnos-content .at-tabla-wrap {
+    max-height: 64vh;
+  }
+  /* Márgenes de la página más angostos solo en esta sección: más espacio para los días. */
+  .main-content:has(> #asignacion-turnos-content:not([style*="none"])) {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  #asignacion-turnos-content .data-section {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}

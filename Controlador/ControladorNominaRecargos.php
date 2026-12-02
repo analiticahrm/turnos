@@ -9,6 +9,8 @@ $conexion = $objetoConexion->conectar();
 
 include_once("../Modelo/NominaRecargos.php");
 $objetoNomina = new NominaRecargos($conexion);
+// Usuario limitado por empresa (Roles y permisos > Empresas que puede ver): solo su personal, en todas las acciones.
+$objetoNomina->limitarEmpresas(Permisos::empresasPermitidas());
 
 $option = $_GET["Accion"] ?? '';
 
@@ -62,6 +64,82 @@ switch ($option) {
         }
         echo json_encode($objetoNomina->guardar($fuente, $fechaInicio, $fila));
         break;
+
+    case "GuardarLote":
+        // Varias liquidaciones de enfermería del mismo mes (la pantalla manda lotes de hasta 20). Cada una se recalcula y
+        // se valida igual que al guardar de a una: empresa del usuario, datos completos, aprobadas o revisadas no se tocan.
+        soloPost();
+        Permisos::exigirGlobal('nomina.guardar', 'No tienes permiso para guardar liquidaciones de nómina.');
+        $fechaInicio = $_POST["FechaInicio"] ?? '';
+        $ids = json_decode($_POST["IdMedicos"] ?? '[]', true);
+        if (!preg_match('/^\d{4}-\d{2}/', $fechaInicio) || !is_array($ids) || !$ids) {
+            echo json_encode(["success" => false, "message" => "Datos incompletos"]);
+            break;
+        }
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (count($ids) > 50) {
+            echo json_encode(["success" => false, "message" => "Se pueden guardar hasta 50 personas por lote."]);
+            break;
+        }
+        @set_time_limit(180);
+        $anioLote = (int)substr($fechaInicio, 0, 4);
+        $mesLote = (int)substr($fechaInicio, 5, 2);
+        $resultados = [];
+        foreach ($ids as $idMedico) {
+            $resultados[] = ['IdMedico' => $idMedico] + $objetoNomina->guardarEnfermeria($idMedico, $anioLote, $mesLote, $actor);
+        }
+        echo json_encode(["success" => true, "resultados" => $resultados,
+            "guardadas" => count(array_filter($resultados, function ($x) { return !empty($x['success']); }))]);
+        break;
+
+    case "Exportar":
+        // Excel del detalle (Modelo/ExcelNominaRecargos.php) con los mismos filtros del cálculo. Ids (opcional): solo esas
+        // personas, para exportar lo que se ve en pantalla con los filtros de perfil, búsqueda, etc.
+        $fuente = ($_GET["Fuente"] ?? 'enfermeria') === 'medico' ? 'medico' : 'enfermeria';
+        $fechaInicio = $_GET["FechaInicio"] ?? '';
+        $fechaFin = $_GET["FechaFin"] ?? '';
+        $idAreaServicio = $_GET["IdAreaServicio"] ?? '';
+        $idEmpresa = $_GET["IdEmpresa"] ?? '';
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaInicio)) {
+            echo json_encode(["success" => false, "message" => "Debe indicar el mes."]);
+            break;
+        }
+        @set_time_limit(180);
+        $resultado = $objetoNomina->calcular($fuente, $fechaInicio, $fechaFin, $idAreaServicio ?: null, $idEmpresa ?: null);
+        $detalle = $resultado['detalle'] ?? [];
+        if (!empty($_GET['Ids'])) {
+            $soloIds = array_flip(array_map('intval', explode(',', (string)$_GET['Ids'])));
+            $detalle = array_values(array_filter($detalle, function ($f) use ($soloIds) { return isset($soloIds[(int)$f['IdMedico']]); }));
+        }
+        if (!$detalle) {
+            echo json_encode(["success" => false, "message" => $resultado['aviso'] ?? "No hay personas para exportar con estos filtros."]);
+            break;
+        }
+        $anioExp = (int)substr($fechaInicio, 0, 4);
+        $mesExp = (int)substr($fechaInicio, 5, 2);
+        $estados = [];
+        if ($fuente === 'enfermeria') {
+            $ep = $objetoNomina->estadoPeriodo($anioExp, $mesExp);
+            foreach ($ep['filas'] ?? [] as $fe) { $estados[(int)$fe['IdMedico']] = $fe['Situacion']; }
+        }
+        $nombreDe = function ($sql, $id) use ($conexion) {
+            if (!$id) return '';
+            $q = $conexion->prepare($sql);
+            $q->execute([(int)$id]);
+            return html_entity_decode((string)$q->fetchColumn(), ENT_QUOTES, 'UTF-8');
+        };
+        include_once("../Modelo/ExcelNominaRecargos.php");
+        ini_set('display_errors', '0'); // un aviso de PHP dañaría el archivo
+        ExcelNominaRecargos::descargar($detalle, [
+            'fuente' => $fuente, 'anio' => $anioExp, 'mes' => $mesExp,
+            'empresa' => $nombreDe("SELECT NombreEmpresa FROM empresa WHERE IdEmpresa = ?", $idEmpresa),
+            'areaServicio' => $fuente === 'enfermeria'
+                ? $nombreDe("SELECT NombreServicio FROM servicio WHERE IdServicio = ?", $idAreaServicio)
+                : $nombreDe("SELECT NombreArea FROM area WHERE IdArea = ?", $idAreaServicio),
+            'usuario' => $_SESSION['NombreUsuario'] ?? '',
+            'estados' => $estados,
+        ]);
+        exit;
 
     case "ListarLiquidaciones":
         $fuente = $_GET["Fuente"] ?? null;

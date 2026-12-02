@@ -96,7 +96,12 @@ try {
             // Los correos son parte de confirmar el cuadro: misma acción y mismo alcance por servicio.
             Permisos::exigir($accion === 'EstadoCorreos' ? 'turnos.ver' : 'cuadro.confirmar', (int)$cuadro['IdServicio']);
             if ($accion === 'EstadoCorreos') {
-                responder(['success' => true, 'correos' => $cuadros->estadoCorreos($idCuadro)]);
+                $correos = $cuadros->estadoCorreos($idCuadro);
+                // Limitado por empresa: los correos con problema (nombre y correo de cada persona) solo de su personal.
+                if ($correos && Permisos::limitadoPorEmpresaEnTurnos()) {
+                    $correos['problemas'] = Permisos::filtrarPorEmpresaDePersona($conexion, $correos['problemas']);
+                }
+                responder(['success' => true, 'correos' => $correos]);
             }
             if ($accion === 'EnviarLote') {
                 // El envío puede tardar (SMTP): no se retiene el bloqueo de la sesión mientras tanto.
