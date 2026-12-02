@@ -20,14 +20,14 @@
 
     <link rel="stylesheet" href="css/CoordinacionEnfermeria.css?v=12">
     <link rel="stylesheet" href="css/AsignacionTurnos.css?v=15">
-    <link rel="stylesheet" href="css/MenuLateral.css?v=1">
+    <link rel="stylesheet" href="css/MenuLateral.css?v=2">
     <link rel="stylesheet" href="css/PermisosEnfermeria.css?v=5">
     <link rel="stylesheet" href="css/NominaRecargos.css?v=4">
     <link rel="stylesheet" href="css/CuadroTurnos.css?v=2">
     <link rel="stylesheet" href="css/NovedadesTurno.css?v=2">
     <link rel="stylesheet" href="css/BitacoraTurnos.css?v=1">
     <link rel="stylesheet" href="css/CampanaEnfermeria.css?v=2">
-    <link rel="stylesheet" href="css/CambiosTurno.css?v=8">
+    <link rel="stylesheet" href="css/CambiosTurno.css?v=9">
 </head>
 <body>
     <?php
@@ -216,6 +216,11 @@
                 <span><?php echo $puedePermisos ? 'Roles y permisos' : 'Parámetros de enfermería'; ?></span>
             </div>
             <?php endif; ?>
+            <!-- Cerrar sesión, igual que en el portal de enfermería (quien solo entra a la consola no tiene otra salida) -->
+            <a class="menu-item menu-salir" href="../Modelo/CerrarSesion.php">
+                <i class="fas fa-sign-out-alt"></i>
+                <span>Cerrar sesión</span>
+            </a>
         </div>
     </div>
 
@@ -239,8 +244,6 @@
                     <span class="user-name"><?php echo htmlspecialchars($_SESSION['NombreUsuario'] ?? ''); ?></span>
                     <span class="user-role"><?php echo htmlspecialchars($tipoRol); ?></span>
                 </div>
-                <!-- Cerrar sesión: quien solo entra a la consola no tiene otra salida (sin portal ni vista de médicos) -->
-                <a class="btn-salir-sesion" href="../Modelo/CerrarSesion.php" title="Cerrar sesión" aria-label="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> <span>Salir</span></a>
             </div>
         </div>
 

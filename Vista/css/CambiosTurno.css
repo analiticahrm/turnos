@@ -337,39 +337,6 @@
   }
 }
 
-/* Cerrar sesión en el encabezado de la consola de coordinación y del portal (Modelo/CerrarSesion.php) */
-.btn-salir-sesion {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  margin-left: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--danger-color);
-  color: var(--danger-color);
-  text-decoration: none;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.btn-salir-sesion:hover {
-  background: var(--danger-color);
-  color: #fff;
-}
-@media (max-width: 600px) {
-  .btn-salir-sesion span {
-    display: none;
-  }
-  /* Con varios botones Salir baja a otra fila en vez de salirse del encabezado */
-  .user-info {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .btn-salir-sesion {
-    margin-left: auto;
-  }
-}
-
 /* Detalle de un día del calendario del portal, en ventana */
 .pt-modal-fondo {
   position: fixed;

@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="css/AsignacionTurnos.css?v=7">
     <link rel="stylesheet" href="css/PortalEnfermeria.css?v=7">
     <link rel="stylesheet" href="css/CampanaEnfermeria.css?v=2">
-    <link rel="stylesheet" href="css/CambiosTurno.css?v=8">
+    <link rel="stylesheet" href="css/CambiosTurno.css?v=9">
     <link rel="stylesheet" href="css/AgendasPortal.css?v=2">
 </head>
 <body>
@@ -134,9 +134,6 @@
                     <span class="user-name"><?php echo htmlspecialchars($nombreUsuario); ?></span>
                     <span class="user-role"><?php echo htmlspecialchars($tipoRol); ?></span>
                 </div>
-                <?php if ($esEnfermeria): ?>
-                <a class="btn-salir-sesion" href="../Modelo/CerrarSesion.php" title="Cerrar sesión" aria-label="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> <span>Salir</span></a>
-                <?php endif; ?>
             </div>
         </div>
 

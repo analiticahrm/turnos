@@ -178,3 +178,12 @@ body.ml-animando .submenu-item {
     background: rgba(0, 0, 0, 0.45);
   }
 }
+
+/* Cerrar sesión al final del menú (mismo diseño que en el portal de enfermería) */
+a.menu-item {
+  text-decoration: none;
+}
+.sidebar-menu .menu-salir {
+  margin-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
