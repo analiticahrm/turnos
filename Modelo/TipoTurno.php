@@ -8,6 +8,10 @@ class TipoTurno {
     private $_HoraFin;
     private $_Horas;
     private $_Descripcion;
+    // Almuerzo (descanso no pagado) dentro del turno, 'HH:MM' o null. Columnas de la migración
+    // 2026-12-02_almuerzo_tipoturno.sql: sin ella no se leen ni se guardan y todo sigue como antes.
+    private $_DescansoInicio = null;
+    private $_DescansoFin = null;
 
     function __construct($conexion, $IdTipoTurno, $Codigo, $Nombre, $HoraInicio, $HoraFin, $Horas, $Descripcion) {
         $this->_conexion = $conexion;
@@ -23,10 +27,65 @@ class TipoTurno {
     function _get($k) { return $this->$k; }
     function _set($k, $v) { $this->$k = $v; }
 
+    // ¿Ya corrió la migración del almuerzo?
+    public static function descansoDisponible($pdo) {
+        static $disponible = null;
+        if ($disponible === null) {
+            try {
+                $r = $pdo->query("SHOW COLUMNS FROM tipoturno LIKE 'DescansoInicio'");
+                $disponible = $r && $r->fetchColumn() !== false;
+            } catch (PDOException $e) {
+                $disponible = false;
+            }
+        }
+        return $disponible;
+    }
+
+    private static function minutos($hora) {
+        if (!preg_match('/^(\d{1,2}):(\d{2})/', (string)$hora, $m)) return null;
+        return (int)$m[1] * 60 + (int)$m[2];
+    }
+
+    // Revisa el almuerzo contra el horario del turno: null si está bien (o si no hay almuerzo), si no, el motivo.
+    // El almuerzo va dentro del turno y el mismo día en que empieza (en un turno de noche, antes de la medianoche): así la
+    // nómina lo descuenta del día correcto (MotorNomina::sinDescansos).
+    public static function errorDescanso($horaInicio, $horaFin, $descansoInicio, $descansoFin) {
+        $vacioI = trim((string)$descansoInicio) === '';
+        $vacioF = trim((string)$descansoFin) === '';
+        if ($vacioI && $vacioF) return null;
+        if ($vacioI || $vacioF) return 'Indique a qué hora sale a almorzar y a qué hora regresa, o deje las dos vacías.';
+        $ini = self::minutos($horaInicio); $fin = self::minutos($horaFin);
+        $dIni = self::minutos($descansoInicio); $dFin = self::minutos($descansoFin);
+        if ($ini === null || $fin === null || $dIni === null || $dFin === null) return 'Las horas del almuerzo no son válidas.';
+        if ($fin <= $ini) $fin += 1440; // turno que pasa la medianoche
+        if ($dFin <= $dIni) return 'El almuerzo debe terminar después de empezar.';
+        if ($dIni <= $ini || $dFin >= $fin) {
+            return 'El almuerzo debe quedar dentro del turno: después de la entrada, antes de la salida y antes de la medianoche.';
+        }
+        return null;
+    }
+
+    // Horas trabajadas del tipo: de la entrada a la salida (un día más si pasa la medianoche) menos el almuerzo.
+    public static function horasTrabajadas($horaInicio, $horaFin, $descansoInicio = null, $descansoFin = null) {
+        $ini = self::minutos($horaInicio); $fin = self::minutos($horaFin);
+        if ($ini === null || $fin === null) return 0.0;
+        if ($fin <= $ini) $fin += 1440;
+        $total = $fin - $ini;
+        $dIni = self::minutos($descansoInicio); $dFin = self::minutos($descansoFin);
+        if ($dIni !== null && $dFin !== null && $dFin > $dIni) $total -= $dFin - $dIni;
+        return round($total / 60, 1);
+    }
+
     function insertar() {
         try {
-            $insercion = $this->_conexion->prepare("INSERT INTO tipoturno (Codigo, Nombre, HoraInicio, HoraFin, Horas, Descripcion)
-                VALUES (:Codigo, :Nombre, :HoraInicio, :HoraFin, :Horas, :Descripcion)");
+            $conDescanso = self::descansoDisponible($this->_conexion);
+            $insercion = $this->_conexion->prepare("INSERT INTO tipoturno (Codigo, Nombre, HoraInicio, HoraFin, Horas, Descripcion"
+                . ($conDescanso ? ", DescansoInicio, DescansoFin" : "") . ")
+                VALUES (:Codigo, :Nombre, :HoraInicio, :HoraFin, :Horas, :Descripcion" . ($conDescanso ? ", :DescansoInicio, :DescansoFin" : "") . ")");
+            if ($conDescanso) {
+                $insercion->bindValue(':DescansoInicio', $this->_DescansoInicio);
+                $insercion->bindValue(':DescansoFin', $this->_DescansoFin);
+            }
             $insercion->bindValue(':Codigo', $this->_Codigo);
             $insercion->bindValue(':Nombre', $this->_Nombre);
             $insercion->bindValue(':HoraInicio', $this->_HoraInicio);
@@ -47,14 +106,21 @@ class TipoTurno {
 
     function modificar() {
         try {
+            $conDescanso = self::descansoDisponible($this->_conexion);
             $modificacion = $this->_conexion->prepare("UPDATE tipoturno SET
                 Codigo = :Codigo,
                 Nombre = :Nombre,
                 HoraInicio = :HoraInicio,
                 HoraFin = :HoraFin,
                 Horas = :Horas,
-                Descripcion = :Descripcion
+                Descripcion = :Descripcion" . ($conDescanso ? ",
+                DescansoInicio = :DescansoInicio,
+                DescansoFin = :DescansoFin" : "") . "
                 WHERE IdTipoTurno = :IdTipoTurno");
+            if ($conDescanso) {
+                $modificacion->bindValue(':DescansoInicio', $this->_DescansoInicio);
+                $modificacion->bindValue(':DescansoFin', $this->_DescansoFin);
+            }
             $modificacion->bindValue(':IdTipoTurno', $this->_IdTipoTurno);
             $modificacion->bindValue(':Codigo', $this->_Codigo);
             $modificacion->bindValue(':Nombre', $this->_Nombre);

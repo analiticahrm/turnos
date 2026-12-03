@@ -1242,10 +1242,21 @@
                         <input type="time" class="form-control" id="tipo-turno-hora-fin" required>
                     </div>
                 </div>
+                <!-- Almuerzo (opcional): no se trabaja ni se paga; se descuenta de la duración y de la nómina. -->
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="tipo-turno-descanso-inicio">Sale a almorzar <small class="text-muted">(opcional)</small></label>
+                        <input type="time" class="form-control" id="tipo-turno-descanso-inicio">
+                    </div>
+                    <div class="form-group">
+                        <label for="tipo-turno-descanso-fin">Regresa del almuerzo</label>
+                        <input type="time" class="form-control" id="tipo-turno-descanso-fin">
+                    </div>
+                </div>
                 <div class="form-group">
                     <label for="tipo-turno-duracion">Duración (horas)</label>
                     <input type="number" class="form-control" id="tipo-turno-duracion" min="1" max="12" step="0.5" required readonly>
-                    <small id="duracion-mensaje" class="text-muted">La duración se calcula automáticamente</small>
+                    <small id="duracion-mensaje" class="text-muted">La duración se calcula automáticamente (sin contar el almuerzo)</small>
                 </div>
                 <div class="form-group">
                     <label for="tipo-turno-descripcion">Descripción</label>
@@ -1482,9 +1493,9 @@
         // abren en solo lectura; sin "eliminar" no aparece el botón de borrar.
         window.MAESTROS_PERM = <?php echo json_encode($permMaestros); ?>;
     </script>
-    <script src="../Vista/js/CoordinacionEnfermeria.js?v=31"></script>
+    <script src="../Vista/js/CoordinacionEnfermeria.js?v=32"></script>
     <script src="../Vista/js/MenuLateral.js?v=1"></script>
-    <script src="../Vista/js/AsignacionTurnos.js?v=18"></script>
+    <script src="../Vista/js/AsignacionTurnos.js?v=19"></script>
     <script src="../Vista/js/CuadroTurnos.js?v=2"></script>
     <script src="../Vista/js/NovedadesTurno.js?v=4"></script>
     <script src="../Vista/js/BitacoraTurnos.js?v=1"></script>

@@ -37,7 +37,39 @@ $HoraFin = htmlspecialchars($HoraFin);
 $Horas = htmlspecialchars($Horas);
 $Descripcion = htmlspecialchars($Descripcion);
 
+// Almuerzo (opcional, 2026-12-02): la persona está de HoraInicio a HoraFin, pero el almuerzo no se trabaja ni se paga.
+// La duración se calcula aquí (de la entrada a la salida, menos el almuerzo) y no se toma la que manda el navegador.
+if ($option == 'Ingresar' || $option == 'Actualizar') {
+    $DescansoInicio = trim((string)($_POST["DescansoInicio"] ?? ''));
+    $DescansoFin = trim((string)($_POST["DescansoFin"] ?? ''));
+    // Una pantalla abierta antes de esta versión no manda el almuerzo: se conserva el que ya tiene el tipo.
+    if (!array_key_exists("DescansoInicio", $_POST) && $option == 'Actualizar' && TipoTurno::descansoDisponible($conexion)) {
+        $actual = (new TipoTurno($conexion, $IdTipoTurno, '', '', '', '', '', ''))->listarPorId();
+        $DescansoInicio = $actual ? (string)$actual['DescansoInicio'] : '';
+        $DescansoFin = $actual ? (string)$actual['DescansoFin'] : '';
+        if (TipoTurno::errorDescanso($HoraInicio, $HoraFin, $DescansoInicio, $DescansoFin) !== null) {
+            echo json_encode(["success" => false, "message" => "Este tipo de turno tiene almuerzo. Recargue la página (F5) para editarlo."]);
+            exit;
+        }
+    }
+    $hayDescanso = $DescansoInicio !== '' || $DescansoFin !== '';
+    if ($hayDescanso && !TipoTurno::descansoDisponible($conexion)) {
+        echo json_encode(["success" => false, "message" => "Falta correr la migración del almuerzo (migraciones/2026-12-02_almuerzo_tipoturno.sql)."]);
+        exit;
+    }
+    $error = TipoTurno::errorDescanso($HoraInicio, $HoraFin, $DescansoInicio, $DescansoFin);
+    if ($error !== null) {
+        echo json_encode(["success" => false, "message" => $error]);
+        exit;
+    }
+    $Horas = TipoTurno::horasTrabajadas($HoraInicio, $HoraFin, $DescansoInicio, $DescansoFin);
+}
+
 $objetoTipoTurno = new TipoTurno($conexion, $IdTipoTurno, $Codigo, $Nombre, $HoraInicio, $HoraFin, $Horas, $Descripcion);
+if (!empty($hayDescanso)) {
+    $objetoTipoTurno->_set('_DescansoInicio', $DescansoInicio);
+    $objetoTipoTurno->_set('_DescansoFin', $DescansoFin);
+}
 
 switch ($option) {
     case "Ingresar":

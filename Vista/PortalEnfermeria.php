@@ -158,6 +158,6 @@
     <script src="../Vista/js/CampanaEnfermeria.js?v=1"></script>
     <script src="../Vista/js/CambiosTurnoPortal.js?v=1"></script>
     <script src="../Vista/js/AgendasPortal.js?v=2"></script>
-    <script src="../Vista/js/PortalEnfermeria.js?v=14"></script>
+    <script src="../Vista/js/PortalEnfermeria.js?v=15"></script>
 </body>
 </html>

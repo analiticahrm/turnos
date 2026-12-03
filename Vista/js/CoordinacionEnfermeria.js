@@ -2403,21 +2403,55 @@ function calcularDiferenciaHoras(horaInicio, horaFin) {
     return diferenciaMinutos / 60;
 }
 
+// Almuerzo de un tipo de turno (opcional): la persona está de la entrada a la salida, pero el almuerzo no se trabaja ni
+// se paga. Mismas reglas que TipoTurno::errorDescanso en el servidor.
+function minutosHora(h) {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(h || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function errorAlmuerzoTipoTurno(horaInicio, horaFin, descansoInicio, descansoFin) {
+    if (!descansoInicio && !descansoFin) return null;
+    if (!descansoInicio || !descansoFin) return 'Indique a qué hora sale a almorzar y a qué hora regresa, o deje las dos vacías.';
+    const ini = minutosHora(horaInicio), dIni = minutosHora(descansoInicio), dFin = minutosHora(descansoFin);
+    let fin = minutosHora(horaFin);
+    if (ini === null || fin === null || dIni === null || dFin === null) return 'Las horas del almuerzo no son válidas.';
+    if (fin <= ini) fin += 1440; // turno que pasa la medianoche
+    if (dFin <= dIni) return 'El almuerzo debe terminar después de empezar.';
+    if (dIni <= ini || dFin >= fin) return 'El almuerzo debe quedar dentro del turno: después de la entrada, antes de la salida y antes de la medianoche.';
+    return null;
+}
+// Horas trabajadas: de la entrada a la salida, menos el almuerzo.
+function horasTrabajadasTipoTurno(horaInicio, horaFin, descansoInicio, descansoFin) {
+    let total = calcularDiferenciaHoras(horaInicio, horaFin);
+    const dIni = minutosHora(descansoInicio), dFin = minutosHora(descansoFin);
+    if (dIni !== null && dFin !== null && dFin > dIni) total -= (dFin - dIni) / 60;
+    return total;
+}
+// "12:00–13:00" o '' si el tipo no tiene almuerzo.
+function textoAlmuerzo(t) {
+    return t && t.DescansoInicio && t.DescansoFin
+        ? String(t.DescansoInicio).substring(0, 5) + '–' + String(t.DescansoFin).substring(0, 5)
+        : '';
+}
+
 // Función para actualizar la duración cuando cambian las horas
 function actualizarDuracion() {
     const horaInicio = document.getElementById('tipo-turno-hora-inicio').value;
     const horaFin = document.getElementById('tipo-turno-hora-fin').value;
-    
+
     if (horaInicio && horaFin) {
-        const duracion = calcularDiferenciaHoras(horaInicio, horaFin);
+        const duracion = horasTrabajadasTipoTurno(horaInicio, horaFin,
+            document.getElementById('tipo-turno-descanso-inicio').value,
+            document.getElementById('tipo-turno-descanso-fin').value);
         document.getElementById('tipo-turno-duracion').value = duracion.toFixed(1);
     }
 }
 
 // Agregar event listeners a los campos de hora
 document.addEventListener('DOMContentLoaded', function() {
-    document.getElementById('tipo-turno-hora-inicio').addEventListener('change', actualizarDuracion);
-    document.getElementById('tipo-turno-hora-fin').addEventListener('change', actualizarDuracion);
+    ['tipo-turno-hora-inicio', 'tipo-turno-hora-fin', 'tipo-turno-descanso-inicio', 'tipo-turno-descanso-fin'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', actualizarDuracion);
+    });
 });
 
 // Función para cargar los tipos de turno
@@ -2440,7 +2474,8 @@ function cargarTiposTurno() {
             { 
                 "data": null,
                 "render": function(data, type, row) {
-                    return `${row.HoraInicio} - ${row.HoraFin}`;
+                    const almuerzo = textoAlmuerzo(row);
+                    return `${row.HoraInicio} - ${row.HoraFin}` + (almuerzo ? ` (almuerzo ${almuerzo})` : '');
                 }
             },
             { 
@@ -2489,10 +2524,11 @@ function abrirModalTipoTurno(tipoTurnoId = null) {
                 document.getElementById('tipo-turno-nombre').value = data.Nombre;
                 document.getElementById('tipo-turno-hora-inicio').value = data.HoraInicio;
                 document.getElementById('tipo-turno-hora-fin').value = data.HoraFin;
-                
-                // Calcular duración automáticamente
-                const duracion = calcularDiferenciaHoras(data.HoraInicio, data.HoraFin);
-                document.getElementById('tipo-turno-duracion').value = duracion.toFixed(1);
+                document.getElementById('tipo-turno-descanso-inicio').value = data.DescansoInicio || '';
+                document.getElementById('tipo-turno-descanso-fin').value = data.DescansoFin || '';
+
+                // Calcular duración automáticamente (sin el almuerzo)
+                actualizarDuracion();
                 
                 document.getElementById('tipo-turno-descripcion').value = data.Descripcion;
             });
@@ -2504,6 +2540,8 @@ function abrirModalTipoTurno(tipoTurnoId = null) {
         document.getElementById('tipo-turno-nombre').value = '';
         document.getElementById('tipo-turno-hora-inicio').value = '';
         document.getElementById('tipo-turno-hora-fin').value = '';
+        document.getElementById('tipo-turno-descanso-inicio').value = '';
+        document.getElementById('tipo-turno-descanso-fin').value = '';
         document.getElementById('tipo-turno-duracion').value = '';
         document.getElementById('tipo-turno-descripcion').value = '';
     }
@@ -2519,10 +2557,26 @@ function guardarTipoTurno() {
     
     const horaInicio = document.getElementById('tipo-turno-hora-inicio').value;
     const horaFin = document.getElementById('tipo-turno-hora-fin').value;
-    
+    const descansoInicio = document.getElementById('tipo-turno-descanso-inicio').value;
+    const descansoFin = document.getElementById('tipo-turno-descanso-fin').value;
+
     // Validación de horas
     if (horaInicio && horaFin) {
-        const duracion = calcularDiferenciaHoras(horaInicio, horaFin);
+        const errorAlmuerzo = errorAlmuerzoTipoTurno(horaInicio, horaFin, descansoInicio, descansoFin);
+        if (errorAlmuerzo) {
+            showThemedAlert({
+                icon: 'warning',
+                title: 'Advertencia',
+                text: errorAlmuerzo,
+                confirmButtonText: 'Aceptar',
+                customClass: {
+                    popup: 'swal2-dark'
+                }
+            });
+            return;
+        }
+        // Horas trabajadas (sin el almuerzo)
+        const duracion = horasTrabajadasTipoTurno(horaInicio, horaFin, descansoInicio, descansoFin);
         if (duracion <= 0) {
             showThemedAlert({
                 icon: 'warning',
@@ -2572,6 +2626,8 @@ function guardarTipoTurno() {
     formData.append('HoraInicio', document.getElementById('tipo-turno-hora-inicio').value);
     formData.append('HoraFin', document.getElementById('tipo-turno-hora-fin').value);
     formData.append('Horas', document.getElementById('tipo-turno-duracion').value);
+    formData.append('DescansoInicio', descansoInicio);
+    formData.append('DescansoFin', descansoFin);
     formData.append('Descripcion', document.getElementById('tipo-turno-descripcion').value);
 
     fetch('../Controlador/ControladorTipoTurno.php?Accion=' + accion, {
@@ -2778,7 +2834,8 @@ function llenarSelectTurnos(selectElement) {
         const option = document.createElement('option');
         option.value = tipo.IdTipoTurno;
         option.textContent = `${tipo.Codigo}`;
-        option.title = `${tipo.HoraInicio} - ${tipo.HoraFin} (${tipo.Horas} horas)`;
+        const almuerzo = textoAlmuerzo(tipo);
+        option.title = `${tipo.HoraInicio} - ${tipo.HoraFin} (${tipo.Horas} horas${almuerzo ? ', almuerzo ' + almuerzo : ''})`;
         selectElement.appendChild(option);
     });
 }

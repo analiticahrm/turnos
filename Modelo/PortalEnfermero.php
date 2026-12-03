@@ -96,7 +96,8 @@ class PortalEnfermero {
     }
 
     function tiposTurno() {
-        return $this->_conexion->query("SELECT IdTipoTurno, Codigo, Nombre, HoraInicio, HoraFin, Horas FROM tipoturno ORDER BY IdTipoTurno")->fetchAll(PDO::FETCH_ASSOC);
+        $descanso = TipoTurno::descansoDisponible($this->_conexion) ? ", DescansoInicio, DescansoFin" : "";
+        return $this->_conexion->query("SELECT IdTipoTurno, Codigo, Nombre, HoraInicio, HoraFin, Horas" . $descanso . " FROM tipoturno ORDER BY IdTipoTurno")->fetchAll(PDO::FETCH_ASSOC);
     }
 
     // Agendas médicas (turnos de los médicos) entre dos fechas, ambas incluidas: lo mismo que muestran a los médicos
@@ -163,7 +164,8 @@ class PortalEnfermero {
         $joinNovedad = $hayNovedad ? " LEFT JOIN motivo_novedad_turno mn ON mn.Codigo = te.CodigoNovedad" : "";
         $condEstado = "(te.IdEstado IS NULL OR te.IdEstado <> 2" . ($incluirSellos && $hayNovedad ? " OR te.CodigoNovedad IS NOT NULL" : "") . ")";
         return "SELECT te.IdTurnoEnfermeria, te.FechaTurnoEnfermeria AS Fecha, te.IdTipoTurno, tt.Codigo, tt.Nombre AS NombreTipo,
-                    tt.HoraInicio, tt.HoraFin, tt.Horas, te.FechaHoraInicio, te.FechaHoraFin, te.Observaciones, te.EsExcepcion,
+                    tt.HoraInicio, tt.HoraFin, tt.Horas" . (TipoTurno::descansoDisponible($this->_conexion) ? ", tt.DescansoInicio, tt.DescansoFin" : "") . ",
+                    te.FechaHoraInicio, te.FechaHoraFin, te.Observaciones, te.EsExcepcion,
                     COALESCE(te.IdServicio, se.IdServicio) AS IdServicio,
                     COALESCE(s.NombreServicio, sp.NombreServicio) AS NombreServicio" . $camposNovedad . "
                 FROM turno_enfermeria te

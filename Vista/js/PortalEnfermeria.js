@@ -114,6 +114,12 @@
   function hhmm(h) {
     return String(h || "").substring(0, 5);
   }
+  // " · almuerzo 12:00–13:00" si el tipo de turno tiene almuerzo (no se trabaja ni se paga), si no "".
+  function almuerzo(t) {
+    return t && t.DescansoInicio && t.DescansoFin
+      ? " · almuerzo " + hhmm(t.DescansoInicio) + "–" + hhmm(t.DescansoFin)
+      : "";
+  }
   function parseISO(s) {
     const p = String(s).substring(0, 10).split("-").map(Number);
     return new Date(p[0], p[1] - 1, p[2], 12, 0, 0);
@@ -396,6 +402,7 @@
       hhmm(t.HoraInicio) +
       " – " +
       hhmm(t.HoraFin) +
+      almuerzo(t) +
       (t.NombreServicio ? " · " + esc(t.NombreServicio) : "")
     );
   }
@@ -618,6 +625,7 @@
                   hhmm(t.HoraInicio) +
                   "–" +
                   hhmm(t.HoraFin) +
+                  almuerzo(t) +
                   (t.NombreServicio ? " · " + t.NombreServicio : "") +
                   (Number(t.EsCobertura) ? " · cobertura" : "")
               ) +
@@ -666,6 +674,7 @@
             hhmm(t.HoraInicio) +
             "–" +
             hhmm(t.HoraFin) +
+            almuerzo(t) +
             "</span>"
         )
         .join("") +
@@ -719,6 +728,7 @@
             "<small>" +
             horas(t.Horas) +
             " h" +
+            almuerzo(t) +
             (t.NombreServicio ? " · " + esc(t.NombreServicio) : "") +
             (Number(t.EsCobertura) ? " · cubres a un compañero" : "") +
             (Number(t.EsCambio) ? " · cambio de turno aprobado" : "") +
@@ -777,7 +787,9 @@
       rango +
       " · " +
       horas(t.Horas) +
-      " h</span>" +
+      " h" +
+      almuerzo(t) +
+      "</span>" +
       (eti ? '<span class="pt-etiquetas">' + eti + "</span>" : "") +
       (t.Observaciones
         ? '<span class="pt-turno-nota">' + esc(t.Observaciones) + "</span>"

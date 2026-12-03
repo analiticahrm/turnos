@@ -141,6 +141,12 @@
   function hhmm(hora) {
     return String(hora || "").substring(0, 5);
   }
+  // " · almuerzo 12:00–13:00" si el tipo de turno tiene almuerzo (no se trabaja ni se paga), si no "".
+  function almuerzoTipo(t) {
+    return t && t.DescansoInicio && t.DescansoFin
+      ? " · almuerzo " + hhmm(t.DescansoInicio) + "–" + hhmm(t.DescansoFin)
+      : "";
+  }
 
   function iso(d) {
     return (
@@ -1405,6 +1411,7 @@
         hhmm(t.HoraInicio) +
         " – " +
         hhmm(t.HoraFin) +
+        almuerzoTipo(t) +
         "</small></span>" +
         (actual ? '<i class="fas fa-check"></i>' : "") +
         "</button>";
@@ -2145,6 +2152,7 @@
         hhmm(t.HoraInicio) +
         " – " +
         hhmm(t.HoraFin) +
+        almuerzoTipo(t) +
         "</small>" +
         '<span class="at-cuenta' +
         (falta ? " deficit" : "") +

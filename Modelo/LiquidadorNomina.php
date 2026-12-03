@@ -7,6 +7,7 @@ include_once(__DIR__ . "/NominaTramo.php");
 include_once(__DIR__ . "/Festivo.php");
 include_once(__DIR__ . "/CuadroTurnos.php");
 include_once(__DIR__ . "/TurnoEnfermeria.php");
+include_once(__DIR__ . "/TipoTurno.php");
 
 // Liquida a una persona de enfermería en un mes calendario: junta turnos, parametrización vigente de su empresa,
 // sueldo (individual o de su categoría), novedades y datos legales del año, y los pasa por MotorNomina.
@@ -85,8 +86,12 @@ class LiquidadorNomina {
         // enfermeros cambia quién trabaja cada día, no quién cobra cada turno.
         // EsCobertura: turno creado para cubrir la novedad de OTRA persona (IdTurnoOrigen apunta a su turno sellado). El
         // motor lo paga como horas adicionales: en semanal, siempre extra; en mensual, extra lo que pase del cupo.
-        $q = $this->_conexion->prepare("SELECT te.FechaHoraInicio, te.FechaHoraFin, " . self::sqlEsCobertura($this->_conexion) . " AS EsCobertura
-            FROM turno_enfermeria te INNER JOIN perfilenfermero pe ON pe.IdEnfPer = " . TurnoEnfermeria::sqlDuenoPago($this->_conexion) . "
+        // DescansoInicio/DescansoFin: almuerzo del tipo de turno (no se paga; MotorNomina::sinDescansos lo quita).
+        $conDescanso = TipoTurno::descansoDisponible($this->_conexion);
+        $q = $this->_conexion->prepare("SELECT te.FechaHoraInicio, te.FechaHoraFin, " . self::sqlEsCobertura($this->_conexion) . " AS EsCobertura"
+            . ($conDescanso ? ", tt.DescansoInicio, tt.DescansoFin" : "") . "
+            FROM turno_enfermeria te INNER JOIN perfilenfermero pe ON pe.IdEnfPer = " . TurnoEnfermeria::sqlDuenoPago($this->_conexion)
+            . ($conDescanso ? " LEFT JOIN tipoturno tt ON tt.IdTipoTurno = te.IdTipoTurno" : "") . "
             WHERE pe.IdMedico = :m AND (te.IdEstado IS NULL OR te.IdEstado = 1)
               AND te.FechaHoraInicio >= :i AND te.FechaHoraInicio < :f" . $soloConfirmados . "
             ORDER BY te.FechaHoraInicio");
@@ -182,7 +187,9 @@ class LiquidadorNomina {
         if ($legal['smmlv'] <= 0 && !$soloRecargos) $pendiente[] = 'No hay salario mínimo registrado.';
 
         $p = $parametros ?: $this->parametrosSoloHoras();
-        $horas = MotorNomina::clasificarHoras($turnos, $p, $festivos, $anio, $mes);
+        // Sin el almuerzo: un turno "9" de 07:00 a 17:00 con almuerzo de 12 a 1 paga 9 horas. 'turnos' (abajo) sigue
+        // contando turnos enteros.
+        $horas = MotorNomina::clasificarHoras(MotorNomina::sinDescansos($turnos), $p, $festivos, $anio, $mes);
         // Las horas adicionales registradas como novedad se suman aquí, una sola vez, para que el desglose y el cálculo coincidan.
         foreach ($novedades['horas'] as $k => $h) {
             $horas[$k] = (isset($horas[$k]) ? $horas[$k] : 0.0) + $h;

@@ -9,6 +9,37 @@
 // $festivosSet: array con las fechas festivas como claves ['2026-01-01' => true, ...]
 class MotorNomina {
 
+    // ---------- 0) Almuerzo: se quita de cada turno antes de clasificar ----------
+
+    /**
+     * El almuerzo de un tipo de turno (tipoturno.DescansoInicio / DescansoFin, 'HH:MM:SS') no se trabaja ni se paga: cada
+     * turno que lo tenga se parte en el tramo de antes y el de después del almuerzo, con los demás datos iguales (p. ej.
+     * EsCobertura). Ej.: turno "9" de 07:00 a 17:00 con almuerzo 12:00–13:00 → 07:00–12:00 y 13:00–17:00 = 9 horas.
+     * El almuerzo se ubica el día en que empieza el turno (el catálogo no deja ponerlo después de la medianoche), así los
+     * dos tramos empiezan ese mismo día y cuentan en el mismo día y mes que el turno entero. Solo se quita la parte del
+     * almuerzo que cae dentro del turno; sin almuerzo, o si no cae dentro, el turno queda igual. Llamarla dos veces da lo
+     * mismo que una.
+     */
+    public static function sinDescansos(array $turnos) {
+        $r = [];
+        foreach ($turnos as $t) {
+            $dIni = isset($t['DescansoInicio']) ? trim((string)$t['DescansoInicio']) : '';
+            $dFin = isset($t['DescansoFin']) ? trim((string)$t['DescansoFin']) : '';
+            if ($dIni === '' || $dFin === '') { $r[] = $t; continue; }
+            $ini = new DateTime($t['FechaHoraInicio']);
+            $fin = new DateTime($t['FechaHoraFin']);
+            $dia = $ini->format('Y-m-d');
+            $a = new DateTime($dia . ' ' . $dIni);
+            $b = new DateTime($dia . ' ' . $dFin);
+            if ($a < $ini) $a = clone $ini;
+            if ($b > $fin) $b = clone $fin;
+            if ($b <= $a) { $r[] = $t; continue; }
+            if ($a > $ini) $r[] = array_merge($t, ['FechaHoraInicio' => $ini->format('Y-m-d H:i:s'), 'FechaHoraFin' => $a->format('Y-m-d H:i:s')]);
+            if ($fin > $b) $r[] = array_merge($t, ['FechaHoraInicio' => $b->format('Y-m-d H:i:s'), 'FechaHoraFin' => $fin->format('Y-m-d H:i:s')]);
+        }
+        return $r;
+    }
+
     // ---------- 1) Segmentación de un turno en micro-segmentos día/franja ----------
 
     /**
